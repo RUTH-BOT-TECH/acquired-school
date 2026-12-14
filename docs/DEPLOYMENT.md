@@ -56,7 +56,7 @@ connects as the owner and enforces RBAC itself) can reach the data.
      "buildCommand": "npm run build",
      "outputDirectory": "dist",
      "functions": {
-       "api/index.js": { "includeFiles": ["dist/index.html"], "memory": 1024, "maxDuration": 30 }
+       "api/index.js": { "includeFiles": "dist/index.html", "memory": 1024, "maxDuration": 30 }
      },
      "rewrites": [{ "source": "/(.*)", "destination": "/api/index.js" }]
    }
