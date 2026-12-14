@@ -35,7 +35,7 @@ export default function CheckResult() {
   const ensureLookup = async () => {
     if (lookup) return;
     try {
-      const r = await api<Lookup & { ok: boolean }>('/structure/lookup-pub');
+      const r = await api<Lookup & { ok: boolean }>('/public/structure/lookup-pub');
       setLookup({ sessions: r.sessions, terms: r.terms });
       setLookupErr(false);
       const cur = r.terms.find((t) => (t as any).is_current);
