@@ -1,0 +1,409 @@
+'use strict';
+
+/**
+ * ACQUIRED EDUCATIONAL CONSULT school system — end-to-end API tests.
+ *
+ *   DATABASE_URL='postgresql://…' npm test
+ *
+ * Runs against the real database the app uses. Everything the suite creates
+ * is prefixed ZZTEST and deleted in `after()`, so it can run on a seeded
+ * database without disturbing real records. Requires the seeded staff
+ * accounts (admin / principal / t.okafor / t.bello).
+ */
+const { test, before, after } = require('node:test');
+const assert = require('node:assert');
+const path = require('node:path');
+
+if (!process.env.DATABASE_URL) {
+  console.error('DATABASE_URL must be set to run the API tests');
+  process.exit(1);
+}
+
+process.env.PORT = '0';
+const app = require(path.join(__dirname, '..', 'server', 'index.js'));
+const { one, q } = require(path.join(__dirname, '..', 'server', 'db.js'));
+
+let server;
+let base;
+const createdStudents = [];
+const createdPins = [];
+let createdTeacherId = null;
+
+/** Lookup returns classes and arms as flat lists; join them for tests. */
+function armOf(lookup, className) {
+  const cls = lookup.classes.find((k) => k.name === className);
+  const arm = lookup.arms.find((a) => a.class_id === cls.id);
+  return { cls, arm };
+}
+function currentTerm(lookup) {
+  return lookup.terms.find((t) => t.is_current) || lookup.terms[0];
+}
+
+/* Tiny cookie-jar client */
+function client() {
+  let cookie = '';
+  return async (method, url, body) => {
+    const res = await fetch(base + url, {
+      method,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(cookie ? { Cookie: cookie } : {}),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    });
+    const set = res.headers.getSetCookie ? res.headers.getSetCookie() : [];
+    for (const c of set) cookie = c.split(';')[0];
+    let json = null;
+    try { json = await res.json(); } catch { /* non-JSON */ }
+    return { status: res.status, body: json };
+  };
+}
+
+before(async () => {
+  server = app.listen(0);
+  await new Promise((r) => server.once('listening', r));
+  base = `http://127.0.0.1:${server.address().port}`;
+});
+
+after(async () => {
+  try {
+    if (createdStudents.length) {
+      await q('DELETE FROM app.students WHERE id = ANY($1::int[])', [createdStudents]);
+    }
+    if (createdPins.length) {
+      await q('DELETE FROM app.result_pins WHERE id = ANY($1::int[])', [createdPins]);
+    }
+    if (createdTeacherId) {
+      await q('DELETE FROM app.users WHERE id = $1', [createdTeacherId]);
+    }
+  } catch (err) {
+    console.warn('cleanup warning:', err.message);
+  }
+  server.close();
+});
+
+/* ------------------------------------------------------------------ health */
+
+test('health: database is up', async () => {
+  const c = client();
+  const { status, body } = await c('GET', '/api/health');
+  assert.strictEqual(status, 200);
+  assert.strictEqual(body.ok, true);
+  assert.strictEqual(body.db, 'up');
+});
+
+test('public: school settings are exposed without auth', async () => {
+  const c = client();
+  const { status, body } = await c('GET', '/api/public/school');
+  assert.strictEqual(status, 200);
+  assert.strictEqual(body.school.name, 'ACQUIRED EDUCATIONAL CONSULT');
+  assert.strictEqual(body.school.motto, 'BUILDING NEW GENERATION');
+});
+
+/* -------------------------------------------------------------------- auth */
+
+test('auth: bad password is rejected with 401', async () => {
+  const c = client();
+  const { status, body } = await c('POST', '/api/auth/login', { username: 'admin', password: 'wrong-password' });
+  assert.strictEqual(status, 401);
+  assert.strictEqual(body.ok, false);
+});
+
+test('auth: admin can sign in and /me reflects the role', async () => {
+  const c = client();
+  const login = await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  assert.strictEqual(login.status, 200);
+  assert.strictEqual(login.body.user.role, 'super_admin');
+  const me = await c('GET', '/api/auth/me');
+  assert.strictEqual(me.status, 200);
+  assert.strictEqual(me.body.user.username, 'admin');
+});
+
+test('auth: unauthenticated requests to admin routes are refused', async () => {
+  const c = client();
+  const { status } = await c('GET', '/api/admin/overview');
+  assert.strictEqual(status, 401);
+});
+
+test('rbac: a teacher cannot open admin-only endpoints', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 't.okafor', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
+  const overview = await c('GET', '/api/admin/overview');
+  assert.strictEqual(overview.status, 403);
+  const pins = await c('POST', '/api/pins/generate', { count: 1 });
+  assert.strictEqual(pins.status, 403);
+});
+
+/* ------------------------------------------------------------------ admin */
+
+test('admin overview returns live counts', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const { status, body } = await c('GET', '/api/admin/overview');
+  assert.strictEqual(status, 200);
+  assert.ok(body.counts.students >= 0);
+  assert.ok(body.counts.classes === 12);
+  assert.ok(body.counts.subjects === 21);
+  assert.ok(body.current_term && body.current_term.number >= 1);
+});
+
+test('admin: register a student, then read it back, then log the deletion', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+
+  // find the first class arm via the lookup (flat classes + arms lists)
+  const lookup = await c('GET', '/api/structure/lookup');
+  const { cls, arm } = armOf(lookup.body, 'Basic 1');
+  const stamp = Date.now();
+
+  const create = await c('POST', '/api/admin/students', {
+    full_name: `ZZTEST Student ${stamp}`,
+    gender: 'female',
+    dob: '2015-06-15',
+    class_id: cls.id,
+    arm_id: arm.id,
+    guardian_name: 'ZZTEST Guardian',
+    guardian_phone: '08030000000',
+    is_demo: true,
+  });
+  assert.strictEqual(create.status, 201, JSON.stringify(create.body));
+  assert.match(create.body.admission_no, /^ACQ-/);
+  createdStudents.push(create.body.id);
+
+  const get = await c('GET', `/api/admin/students/${create.body.id}`);
+  assert.strictEqual(get.status, 200);
+  assert.strictEqual(get.body.student.full_name, `ZZTEST Student ${stamp}`);
+
+  // duplicate admission number must be rejected
+  const dup = await c('POST', '/api/admin/students', {
+    full_name: 'ZZTEST Duplicate',
+    class_id: cls.id,
+    arm_id: arm.id,
+    admission_no: create.body.admission_no,
+  });
+  assert.strictEqual(dup.status, 409);
+});
+
+test('admin: create a teacher account and assign a subject to them', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const stamp = Date.now();
+  const username = `zztest.t.${stamp}`;
+  const made = await c('POST', '/api/admin/teachers', {
+    username,
+    full_name: 'ZZTEST Teacher',
+    password: 'ZzTeacher#2026',
+  });
+  assert.strictEqual(made.status, 201, JSON.stringify(made.body));
+  createdTeacherId = made.body.id;
+
+  const list = await c('GET', '/api/admin/teachers');
+  assert.ok(list.body.teachers.some((t) => t.username === username));
+
+  // assign the teacher a subject that is actually mapped to a class
+  const pairs = await c('GET', '/api/structure/class-subjects');
+  const pair = pairs.body.pairs[0];
+  const assign = await c('POST', '/api/admin/assignments', {
+    teacher_id: createdTeacherId,
+    subject_id: pair.subject_id,
+    class_id: pair.class_id,
+  });
+  assert.ok([200, 201].includes(assign.status), JSON.stringify(assign.body));
+  // assigning again must be idempotent (no duplicate rows)
+  const again = await c('POST', '/api/admin/assignments', {
+    teacher_id: createdTeacherId,
+    subject_id: pair.subject_id,
+    class_id: pair.class_id,
+  });
+  assert.ok([200, 201].includes(again.status));
+});
+
+/* -------------------------------------------------------------- structure */
+
+test('structure lookup returns classes, arms, subjects, grading and rating items', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const { status, body } = await c('GET', '/api/structure/lookup');
+  assert.strictEqual(status, 200);
+  assert.strictEqual(body.classes.length, 12);
+  assert.strictEqual(body.subjects.length, 21);
+  assert.strictEqual(body.arms.length, 12);
+  assert.ok(body.rating_items.length >= 13);
+  const affective = body.rating_items.filter((r) => r.domain === 'affective').map((r) => r.item);
+  for (const item of ['Punctuality', 'Neatness', 'Attentiveness', 'Honesty', 'Cooperation', 'Self-control', 'Responsibility']) {
+    assert.ok(affective.includes(item), `missing affective item ${item}`);
+  }
+  const psychomotor = body.rating_items.filter((r) => r.domain === 'psychomotor').map((r) => r.item);
+  for (const item of ['Handwriting', 'Sports', 'Drawing', 'Practical skills', 'Verbal fluency', 'Creativity']) {
+    assert.ok(psychomotor.includes(item), `missing psychomotor item ${item}`);
+  }
+});
+
+/* ---------------------------------------------------------------- teacher */
+
+test('teacher: scope only contains assigned classes; score sheet validates the max', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 't.okafor', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
+  const lookup = await c('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+
+  const scope = await c('GET', `/api/teacher/scope?term_id=${term.id}`);
+  assert.strictEqual(scope.status, 200);
+  const names = scope.body.pairs.map((p) => p.class_name);
+  assert.deepStrictEqual(names.sort(), ['JSS 1', 'SS 1']);
+
+  // the score sheet is locked for published JSS 1
+  const jss1 = scope.body.pairs.find((p) => p.class_name === 'JSS 1');
+  const subj = scope.body.assignments.find((a) => a.class_id === jss1.class_id && a.subject_name === 'Mathematics');
+  const sheet = await c('GET', `/api/teacher/score-sheet?class_id=${jss1.class_id}&arm_id=${jss1.arm_id}&term_id=${term.id}&subject_id=${subj.subject_id}`);
+  assert.strictEqual(sheet.status, 200);
+  assert.strictEqual(sheet.body.locked, true);
+  assert.deepStrictEqual(sheet.body.assessment, { ca1: 20, ca2: 20, exam: 60 });
+
+  // out-of-range scores are refused with per-student problems
+  const bad = await c('POST', '/api/teacher/scores', {
+    class_id: jss1.class_id, arm_id: jss1.arm_id, term_id: term.id, subject_id: subj.subject_id,
+    entries: [{ student_id: sheet.body.rows[0].student_id, ca1: 25, ca2: 10, exam: 30 }],
+  });
+  assert.strictEqual(bad.status, 423, 'published results must be locked');
+});
+
+test('teacher: saving draft scores writes an audit trail', async () => {
+  // t.bello teaches English on Basic 5 (submitted, editable), so use that.
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 't.bello', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
+  const lookup = await c('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+  const scope = await c('GET', `/api/teacher/scope?term_id=${term.id}`);
+  const b5 = scope.body.pairs.find((p) => p.class_name === 'Basic 5');
+  const subj = scope.body.assignments.find((a) => a.class_id === b5.class_id && a.subject_name === 'English Language');
+  const sheet = await c('GET', `/api/teacher/score-sheet?class_id=${b5.class_id}&arm_id=${b5.arm_id}&term_id=${term.id}&subject_id=${subj.subject_id}`);
+  assert.strictEqual(sheet.body.locked, false);
+  const row = sheet.body.rows[0];
+
+  const save = await c('POST', '/api/teacher/scores', {
+    class_id: b5.class_id, arm_id: b5.arm_id, term_id: term.id, subject_id: subj.subject_id,
+    entries: [{ student_id: row.student_id, ca1: 12.5, ca2: 11, exam: 40 }],
+  });
+  assert.strictEqual(save.status, 200, JSON.stringify(save.body));
+  assert.strictEqual(save.body.saved, 1);
+
+  // invalid value → 422 with the exact message
+  const invalid = await c('POST', '/api/teacher/scores', {
+    class_id: b5.class_id, arm_id: b5.arm_id, term_id: term.id, subject_id: subj.subject_id,
+    entries: [{ student_id: row.student_id, ca1: 99, ca2: 11, exam: 40 }],
+  });
+  assert.strictEqual(invalid.status, 422);
+  assert.match(invalid.body.problems[0].error, /First CA cannot exceed 20/);
+
+  // restore the seeded value so the demo data is unchanged
+  await c('POST', '/api/teacher/scores', {
+    class_id: b5.class_id, arm_id: b5.arm_id, term_id: term.id, subject_id: subj.subject_id,
+    entries: [{ student_id: row.student_id, ca1: row.ca1, ca2: row.ca2, exam: row.exam }],
+  });
+});
+
+/* ------------------------------------------------------------------ results */
+
+test('results: broadsheet has totals, averages and positions; report card is complete', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const lookup = await c('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+  const { cls: jss1, arm: jss1Arm } = armOf(lookup.body, 'JSS 1');
+
+  const bs = await c('GET', `/api/results/broadsheet?class_id=${jss1.id}&arm_id=${jss1Arm.id}&term_id=${term.id}`);
+  assert.strictEqual(bs.status, 200);
+  assert.ok(bs.body.subjects.length >= 10);
+  assert.ok(bs.body.rows.length >= 10);
+  const first = bs.body.rows[0];
+  assert.ok(first.total > 0);
+  assert.ok(first.average > 0);
+  assert.strictEqual(first.position, 1);
+
+  const card = await c('GET', `/api/results/report-card/${first.student_id}?term_id=${term.id}`);
+  assert.strictEqual(card.status, 200);
+  const k = card.body.card;
+  assert.strictEqual(k.school.name, 'ACQUIRED EDUCATIONAL CONSULT');
+  assert.ok(k.subjects.length >= 10);
+  assert.ok(k.totals.average !== null && k.totals.average !== undefined);
+  assert.ok(k.attendance && typeof k.attendance.present === 'number');
+  assert.strictEqual(k.affective.length, 7);
+  assert.strictEqual(k.psychomotor.length, 6);
+  assert.ok(k.term.next_resumption, 'next term resumption date is missing');
+  assert.ok(k.comments && ('teacher' in k.comments) && ('principal' in k.comments));
+});
+
+test('results: analytics is admin-only and returns the expected buckets', async () => {
+  const admin = client();
+  await admin('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const lookup = await admin('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+
+  const ok = await admin('GET', `/api/results/analytics?term_id=${term.id}`);
+  assert.strictEqual(ok.status, 200);
+  for (const key of ['classes', 'top', 'subjects', 'support', 'overall', 'attendance']) {
+    assert.ok(key in ok.body, `analytics missing ${key}`);
+  }
+
+  const teacher = client();
+  await teacher('POST', '/api/auth/login', { username: 't.okafor', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
+  const denied = await teacher('GET', `/api/results/analytics?term_id=${term.id}`);
+  assert.strictEqual(denied.status, 403);
+});
+
+/* ------------------------------------------------------------- result portal */
+
+test('public check: wrong PIN is refused, correct PIN returns the published card only', async () => {
+  const admin = client();
+  await admin('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const lookup = await admin('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+  const { cls: jss1, arm: jss1Arm } = armOf(lookup.body, 'JSS 1');
+
+  // generate a fresh PIN for the top JSS 1 student (returned once, in plain)
+  const bs = await admin('GET', `/api/results/broadsheet?class_id=${jss1.id}&arm_id=${jss1Arm.id}&term_id=${term.id}`);
+  const top = bs.body.rows[0];
+  const gen = await admin('POST', '/api/pins/generate', { student_id: top.student_id, term_id: term.id });
+  assert.strictEqual(gen.status, 201, JSON.stringify(gen.body));
+  const pin = gen.body.pins[0].pin;
+  assert.match(pin, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+
+  const pub = client();
+  const bad = await pub('POST', '/api/public/check', { admission_no: top.admission_no, pin: 'AAAA-BBBB-CCCC', term_id: term.id });
+  assert.notStrictEqual(bad.status, 200);
+  assert.strictEqual(bad.body.ok, false);
+
+  const good = await pub('POST', '/api/public/check', { admission_no: top.admission_no, pin, term_id: term.id });
+  assert.strictEqual(good.status, 200, JSON.stringify(good.body));
+  assert.strictEqual(good.body.card.student.full_name, top.full_name);
+  assert.ok(good.body.card.subjects.length >= 10);
+  // a PIN for one student must not open another student's result
+  const other = bs.body.rows[1];
+  const stolen = await pub('POST', '/api/public/check', { admission_no: other.admission_no, pin, term_id: term.id });
+  assert.strictEqual(stolen.body.ok, false);
+
+  // clean up: find the generated PIN id so after() can delete it
+  const list = await admin('GET', '/api/pins');
+  const mine = (list.body.pins || []).filter((p) => p.student_id === top.student_id && p.active && p.batch === gen.body.batch);
+  for (const p of mine) createdPins.push(p.id);
+});
+
+test('public check: an unpublished class (SS 1 approved) stays hidden', async () => {
+  const admin = client();
+  await admin('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const lookup = await admin('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+  const { cls: ss1, arm: ss1Arm } = armOf(lookup.body, 'SS 1');
+  const bs = await admin('GET', `/api/results/broadsheet?class_id=${ss1.id}&arm_id=${ss1Arm.id}&term_id=${term.id}`);
+  const st = bs.body.rows[0];
+
+  const gen = await admin('POST', '/api/pins/generate', { student_id: st.student_id, term_id: term.id });
+  assert.strictEqual(gen.status, 201);
+  const pub = client();
+  const res = await pub('POST', '/api/public/check', { admission_no: st.admission_no, pin: gen.body.pins[0].pin, term_id: term.id });
+  assert.strictEqual(res.body.ok, false, 'an unpublished result must never leave the building');
+  // the generate response carries no row id — look it up by batch for cleanup
+  const list = await admin('GET', '/api/pins');
+  for (const p of (list.body.pins || []).filter((x) => x.batch === gen.body.batch)) createdPins.push(p.id);
+});

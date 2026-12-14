@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+@theme {
+  /* ------------------------------------------------------------------
+     Same design identity as ACQUIRED PREP: flat neutral greys, white
+     cards, thin rules, one blue.
+     ------------------------------------------------------------------ */
+  --color-bg: #f3f3f2;
+  --color-surface: #ffffff;
+  --color-surface-2: #f7f7f7;
+
+  --color-text: #131212;
+  --color-muted: #6b6b6b;
+
+  --color-line: #dfdede;
+  --color-line-strong: #c9c8c8;
+
+  /* the one thing that differs from the reference site: brand blue */
+  --color-brand: #0b5cab;
+  --color-brand-deep: #084586;
+  --color-brand-ink: #0b3f76;
+  --color-lume: #7cb8f0;
+
+  --color-good: #067647;
+  --color-warn: #b45309;
+  --color-bad: #d92d20;
+
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+html { -webkit-text-size-adjust: 100%; }
+body { background: var(--color-bg); color: var(--color-text); font-family: var(--font-sans); }
+
+/* numbers in score tables line up */
+.tabular { font-variant-numeric: tabular-nums; }
+
+/* ------------------------------------------------------------------ print */
+@media print {
+  body { background: #fff !important; }
+  .no-print { display: none !important; }
+  .print-only { display: block !important; }
+  @page { size: A4; margin: 0; }
+}
+.print-only { display: none; }

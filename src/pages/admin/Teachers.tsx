@@ -1,0 +1,255 @@
+import { useEffect, useMemo, useState } from 'react';
+import { api, ApiError, fmtDate } from '../../lib/api';
+import { PageHead, Card, Spinner, Alert, Empty } from './AdminLayout';
+import { Modal, Field, INPUT } from './Students';
+import { UserPlus, KeyRound, Plus, X, ShieldCheck } from 'lucide-react';
+
+interface Teacher { id: number; username: string; full_name: string; email?: string; phone?: string; staff_no?: string; active: boolean; last_login_at?: string; assignments: number }
+interface FormTeacher { session_id: number; class_id: number; class_name: string; arm_id: number; arm_name: string; teacher_id: number; teacher_name: string }
+interface Assignment { id: number; teacher_id: number; teacher_name: string; subject_id: number; subject_name: string; class_id: number; class_name: string; arm_id?: number | null; arm_name?: string | null; session_id: number }
+
+export default function Teachers() {
+  const [rows, setRows] = useState<Teacher[]>([]);
+  const [assignments, setAssignments] = useState<Assignment[]>([]);
+  const [lookup, setLookup] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+  const [err, setErr] = useState('');
+  const [showNew, setShowNew] = useState(false);
+  const [issuing, setIssuing] = useState<{ name: string; username: string; password: string } | null>(null);
+  const [assignFor, setAssignFor] = useState<Teacher | null>(null);
+  const [formTeachers, setFormTeachers] = useState<FormTeacher[]>([]);
+  const [formFor, setFormFor] = useState<Teacher | null>(null);
+
+  const load = () => {
+    setLoading(true); setErr('');
+    Promise.all([api('/admin/teachers'), api('/admin/assignments'), api('/admin/form-teachers')])
+      .then(([t, a, f]) => { setRows(t.teachers); setAssignments(a.assignments); setFormTeachers(f.form_teachers); })
+      .catch((e) => setErr(e.message)).finally(() => setLoading(false));
+  };
+  useEffect(() => { load(); api('/structure/lookup').then(setLookup); }, []);
+
+  const removeAssignment = async (id: number) => {
+    await api(`/admin/assignments/${id}`, { method: 'DELETE' });
+    load();
+  };
+
+  return (
+    <>
+      <PageHead title="Teachers" sub={`${rows.length} teacher account${rows.length === 1 ? '' : 's'}`} right={
+        <button onClick={() => setShowNew(true)} className="flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-deep"><UserPlus size={15} /> Create teacher account</button>
+      } />
+      {err && <div className="mb-3"><Alert>{err}</Alert></div>}
+
+      {loading ? <Spinner /> : rows.length === 0 ? (
+        <Empty>No teachers yet. Create the first teacher account to get started.</Empty>
+      ) : (
+        <div className="space-y-3">
+          {rows.map((t) => {
+            const mine = assignments.filter((a) => a.teacher_id === t.id);
+            return (
+              <Card key={t.id} className="p-4">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div>
+                    <p className="font-bold text-text">{t.full_name}{!t.active && <span className="ml-2 rounded-full bg-bg px-2 py-0.5 text-[10px] font-semibold text-muted">INACTIVE</span>}</p>
+                    <p className="text-xs text-muted">@{t.username} · {t.staff_no || 'No staff no.'} · Last login {t.last_login_at ? fmtDate(t.last_login_at) : 'never'}</p>
+                  </div>
+                  <div className="flex gap-2">
+                    <button onClick={() => setAssignFor(t)} className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-brand hover:border-brand">Assign subjects</button>
+                    <button onClick={() => setFormFor(t)} className="flex items-center gap-1 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-text hover:border-brand"><ShieldCheck size={13} /> Form teacher</button>
+                    <button onClick={async () => {
+                      const p = prompt(`New password for ${t.full_name} (min 8 characters):`);
+                      if (!p) return;
+                      try { await api(`/admin/teachers/${t.id}`, { method: 'PUT', body: { password: p } }); alert('Password reset. They will be asked to change it at next login.'); }
+                      catch (e: any) { alert(e.message); }
+                    }} className="flex items-center gap-1 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-text hover:border-brand"><KeyRound size={13} /> Reset password</button>
+                    <button onClick={async () => { await api(`/admin/teachers/${t.id}`, { method: 'PUT', body: { active: !t.active } }); load(); }} className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-text hover:border-brand">{t.active ? 'Deactivate' : 'Reactivate'}</button>
+                  </div>
+                </div>
+                {formTeachers.some((f) => f.teacher_id === t.id) && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {formTeachers.filter((f) => f.teacher_id === t.id).map((f) => (
+                      <span key={`${f.class_id}:${f.arm_id}`} className="inline-flex items-center gap-1.5 rounded-full bg-good/10 py-1 pl-2.5 pr-1.5 text-[11px] font-semibold text-good">
+                        <ShieldCheck size={12} /> Form teacher · {f.class_name} {f.arm_name}
+                        <button onClick={async () => { await api(`/admin/form-teachers/${f.class_id}/${f.arm_id}?session_id=${f.session_id}`, { method: 'DELETE' }); load(); }} className="rounded-full p-0.5 hover:bg-good/20" aria-label="Clear form teacher"><X size={11} /></button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {mine.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-1.5">
+                    {mine.map((a) => (
+                      <span key={a.id} className="inline-flex items-center gap-1.5 rounded-full bg-brand/10 py-1 pl-2.5 pr-1.5 text-[11px] font-semibold text-brand-ink">
+                        {a.subject_name} · {a.class_name} {a.arm_name || '(all arms)'}
+                        <button onClick={() => removeAssignment(a.id)} className="rounded-full p-0.5 hover:bg-brand/20" aria-label="Remove"><X size={11} /></button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            );
+          })}
+        </div>
+      )}
+
+      {showNew && (
+        <Modal title="Create teacher account" onClose={() => setShowNew(false)}>
+          <NewTeacher onClose={() => setShowNew(false)} onDone={(cred) => { setShowNew(false); setIssuing(cred); load(); }} />
+        </Modal>
+      )}
+      {issuing && (
+        <Modal title="Teacher account created" onClose={() => setIssuing(null)}>
+          <Alert kind="success">Copy these sign-in details now — the password is shown only once.</Alert>
+          <dl className="mt-3 space-y-2 rounded-xl bg-bg p-4 text-sm">
+            <div><dt className="text-xs font-bold uppercase text-muted">Name</dt><dd className="font-semibold">{issuing.name}</dd></div>
+            <div><dt className="text-xs font-bold uppercase text-muted">Username</dt><dd className="font-mono font-semibold">{issuing.username}</dd></div>
+            <div><dt className="text-xs font-bold uppercase text-muted">Initial password</dt><dd className="font-mono font-semibold">{issuing.password}</dd></div>
+          </dl>
+          <p className="mt-2 text-xs text-muted">The teacher will be asked to set their own password after first sign-in.</p>
+          <div className="mt-4 flex justify-end"><button onClick={() => setIssuing(null)} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white">Done</button></div>
+        </Modal>
+      )}
+      {assignFor && lookup && (
+        <Modal title={`Assign subjects — ${assignFor.full_name}`} onClose={() => setAssignFor(null)}>
+          <AssignForm teacher={assignFor} lookup={lookup} onDone={() => { setAssignFor(null); load(); }} />
+        </Modal>
+      )}
+      {formFor && lookup && (
+        <Modal title={`Form teacher — ${formFor.full_name}`} onClose={() => setFormFor(null)}>
+          <FormTeacherForm teacher={formFor} lookup={lookup} onDone={() => { setFormFor(null); load(); }} />
+        </Modal>
+      )}
+    </>
+  );
+}
+
+function NewTeacher({ onClose, onDone }: { onClose: () => void; onDone: (c: { name: string; username: string; password: string }) => void }) {
+  const [f, setF] = useState({ full_name: '', username: '', password: '', email: '', phone: '', staff_no: '' });
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('');
+    if (!f.full_name.trim() || !f.username.trim()) return setErr('Name and username are required');
+    setBusy(true);
+    try {
+      const r = await api('/admin/teachers', { body: f });
+      onDone({ name: f.full_name, username: r.username, password: f.password || r.initial_password });
+    } catch (er) { setErr(er instanceof ApiError ? er.message : 'Could not create'); } finally { setBusy(false); }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      {err && <Alert>{err}</Alert>}
+      <Field label="Full name *"><input value={f.full_name} onChange={(e) => set('full_name', e.target.value)} className={INPUT} /></Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Username *"><input value={f.username} onChange={(e) => set('username', e.target.value.toLowerCase().replace(/\s+/g, ''))} placeholder="e.g. ada.obi" className={INPUT} /></Field>
+        <Field label="Staff number"><input value={f.staff_no} onChange={(e) => set('staff_no', e.target.value)} className={INPUT} /></Field>
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Email"><input value={f.email} onChange={(e) => set('email', e.target.value)} className={INPUT} /></Field>
+        <Field label="Phone"><input value={f.phone} onChange={(e) => set('phone', e.target.value)} className={INPUT} /></Field>
+      </div>
+      <Field label="Initial password (leave blank to auto-generate)"><input value={f.password} onChange={(e) => set('password', e.target.value)} className={INPUT} placeholder="min 8 characters" /></Field>
+      <div className="flex justify-end gap-2 pt-2">
+        <button type="button" onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Cancel</button>
+        <button disabled={busy} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy ? 'Creating…' : 'Create account'}</button>
+      </div>
+    </form>
+  );
+}
+
+function AssignForm({ teacher, lookup, onDone }: { teacher: Teacher; lookup: any; onDone: () => void }) {
+  const [subjectId, setSubjectId] = useState('');
+  const [classId, setClassId] = useState('');
+  const [armId, setArmId] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const current = lookup.sessions.find((s: any) => s.is_current);
+
+  const armOptions = useMemo(() => lookup.arms.filter((a: any) => a.class_id === Number(classId)), [lookup, classId]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('');
+    if (!subjectId || !classId) return setErr('Choose a subject and a class');
+    setBusy(true);
+    try {
+      await api('/admin/assignments', { body: { teacher_id: teacher.id, subject_id: Number(subjectId), class_id: Number(classId), arm_id: armId ? Number(armId) : null, session_id: current?.id } });
+      onDone();
+    } catch (er) { setErr(er instanceof ApiError ? er.message : 'Could not assign'); } finally { setBusy(false); }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      {err && <Alert>{err}</Alert>}
+      <p className="text-xs text-muted">The teacher will see this subject's score sheet for the selected class {current ? `in ${current.name}` : ''}.</p>
+      <Field label="Subject *">
+        <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className={INPUT}>
+          <option value="">Select subject…</option>
+          {lookup.subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Class *">
+          <select value={classId} onChange={(e) => { setClassId(e.target.value); setArmId(''); }} className={INPUT}>
+            <option value="">Select…</option>
+            {lookup.classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Arm (optional)">
+          <select value={armId} onChange={(e) => setArmId(e.target.value)} className={INPUT} disabled={!classId}>
+            <option value="">Whole class (all arms)</option>
+            {armOptions.map((a: any) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div className="flex justify-end gap-2 pt-2">
+        <button type="button" onClick={onDone} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Cancel</button>
+        <button disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"><Plus size={14} /> {busy ? 'Assigning…' : 'Assign'}</button>
+      </div>
+    </form>
+  );
+}
+
+function FormTeacherForm({ teacher, lookup, onDone }: { teacher: Teacher; lookup: any; onDone: () => void }) {
+  const [classId, setClassId] = useState('');
+  const [armId, setArmId] = useState('');
+  const [err, setErr] = useState('');
+  const [busy, setBusy] = useState(false);
+  const current = lookup.sessions.find((s: any) => s.is_current);
+  const armOptions = useMemo(() => lookup.arms.filter((a: any) => a.class_id === Number(classId)), [lookup, classId]);
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault(); setErr('');
+    if (!classId || !armId) return setErr('Choose a class and an arm');
+    setBusy(true);
+    try {
+      await api('/admin/form-teachers', { body: { class_id: Number(classId), arm_id: Number(armId), teacher_id: teacher.id, session_id: current?.id } });
+      onDone();
+    } catch (er) { setErr(er instanceof ApiError ? er.message : 'Could not set form teacher'); } finally { setBusy(false); }
+  };
+
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      {err && <Alert>{err}</Alert>}
+      <p className="text-xs text-muted">The form teacher can write the class-teacher comment on report cards for this class arm{current ? ` in ${current.name}` : ''}. If a class arm already has one, it is replaced.</p>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Class *">
+          <select value={classId} onChange={(e) => { setClassId(e.target.value); setArmId(''); }} className={INPUT}>
+            <option value="">Select…</option>
+            {lookup.classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Arm *">
+          <select value={armId} onChange={(e) => setArmId(e.target.value)} className={INPUT} disabled={!classId}>
+            <option value="">Select…</option>
+            {armOptions.map((a: any) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}
+          </select>
+        </Field>
+      </div>
+      <div className="flex justify-end gap-2 pt-2">
+        <button type="button" onClick={onDone} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Cancel</button>
+        <button disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"><ShieldCheck size={14} /> {busy ? 'Saving…' : 'Set form teacher'}</button>
+      </div>
+    </form>
+  );
+}
