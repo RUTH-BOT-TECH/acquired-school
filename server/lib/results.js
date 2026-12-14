@@ -183,6 +183,13 @@ async function buildReportCard(studentId, termId) {
   const settings = await getSettings();
   const classSize = (await studentsInArm(student.class_id, student.arm_id, termId)).length;
 
+  const classTeacher = await one(
+    `SELECT u.full_name
+       FROM app.form_teachers ft JOIN app.users u ON u.id = ft.teacher_id
+      WHERE ft.class_id = $1 AND ft.arm_id = $2 AND ft.session_id = $3`,
+    [student.class_id, student.arm_id, student.session_id]
+  );
+
   return {
     generated_at: new Date().toISOString(),
     school: settings.school || {},
@@ -224,6 +231,10 @@ async function buildReportCard(studentId, termId) {
       teacher: approval ? approval.teacher_comment : null,
       principal: approval ? approval.principal_comment : null,
     },
+    bands: (bands || []).map((b) => ({
+      min_mark: Number(b.min_mark), max_mark: Number(b.max_mark), grade: b.grade, remark: b.remark,
+    })),
+    class_teacher: classTeacher ? classTeacher.full_name : null,
     status: approval ? approval.status : 'draft',
     published_at: approval ? approval.published_at : null,
   };
