@@ -125,7 +125,7 @@ function EditForm({ st, classes, arms, onClose, onDone }: {
   st: Student; classes: { id: number; name: string }[]; arms: { id: number; class_id: number; name: string }[]; onClose: () => void; onDone: () => void;
 }) {
   const [f, setF] = useState({
-    full_name: st.full_name, dob: st.dob?.slice(0, 10) || '', gender: st.gender || '',
+    full_name: st.full_name, admission_no: st.admission_no, dob: st.dob?.slice(0, 10) || '', gender: st.gender || '',
     class_id: String(st.class_id), arm_id: String(st.arm_id),
     guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '',
     guardian_email: st.guardian_email || '', address: st.address || '', status: st.status,
@@ -146,6 +146,7 @@ function EditForm({ st, classes, arms, onClose, onDone }: {
     <form onSubmit={save} className="space-y-3">
       {err && <Alert>{err}</Alert>}
       <Field label="Full name"><input value={f.full_name} onChange={(e) => set('full_name', e.target.value)} className={INPUT} /></Field>
+      <Field label="Admission number"><input value={f.admission_no} onChange={(e) => set('admission_no', e.target.value.toUpperCase())} className={INPUT} /></Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Date of birth"><input type="date" value={f.dob} onChange={(e) => set('dob', e.target.value)} className={INPUT} /></Field>
         <Field label="Gender"><select value={f.gender} onChange={(e) => set('gender', e.target.value)} className={INPUT}><option value="">Select…</option><option value="male">Male</option><option value="female">Female</option></select></Field>

@@ -203,6 +203,13 @@ router.put('/students/:id', async (req, res) => {
       if (!name) return res.status(400).json({ ok: false, error: 'Full name cannot be blank' });
       set('full_name', name);
     }
+    if (b.admission_no !== undefined) {
+      const no = String(b.admission_no).trim().toUpperCase();
+      if (!no) return res.status(400).json({ ok: false, error: 'Admission number cannot be blank' });
+      const dup = await one('SELECT 1 FROM app.students WHERE admission_no = $1 AND id <> $2', [no, id]);
+      if (dup) return res.status(409).json({ ok: false, error: 'That admission number already exists' });
+      set('admission_no', no);
+    }
     if (b.dob !== undefined) set('dob', b.dob || null);
     if (b.gender !== undefined) set('gender', b.gender || null);
     if (b.class_id !== undefined || b.arm_id !== undefined) {
@@ -376,6 +383,12 @@ router.put('/teachers/:id', async (req, res) => {
     if (b.phone !== undefined) set('phone', b.phone || null);
     if (b.staff_no !== undefined) set('staff_no', b.staff_no || null);
     if (b.active !== undefined) set('active', Boolean(b.active));
+    let generated = null;
+    if (b.reset_password) {
+      generated = crypto.randomBytes(4).toString('hex');
+      set('password_hash', await hashPassword(generated));
+      fields.push('must_change_password = TRUE');
+    }
     if (b.password) {
       if (String(b.password).length < 8) return res.status(400).json({ ok: false, error: 'Password must be at least 8 characters' });
       set('password_hash', await hashPassword(String(b.password)));
@@ -384,8 +397,8 @@ router.put('/teachers/:id', async (req, res) => {
     if (!fields.length) return res.json({ ok: true });
     args.push(id);
     await q(`UPDATE app.users SET ${fields.join(', ')} WHERE id = $${args.length} AND role = 'teacher'`, args);
-    audit(req, 'teacher_update', 'user', id, { password_reset: Boolean(b.password) });
-    res.json({ ok: true });
+    audit(req, 'teacher_update', 'user', id, { password_reset: Boolean(b.password || b.reset_password) });
+    res.json({ ok: true, initial_password: generated || undefined });
   } catch (err) {
     console.error('teacher update:', err.message);
     res.status(500).json({ ok: false, error: 'Could not update the teacher' });

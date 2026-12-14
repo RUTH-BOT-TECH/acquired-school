@@ -57,10 +57,11 @@ export default function Teachers() {
                     <button onClick={() => setAssignFor(t)} className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-brand hover:border-brand">Assign subjects</button>
                     <button onClick={() => setFormFor(t)} className="flex items-center gap-1 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-text hover:border-brand"><ShieldCheck size={13} /> Form teacher</button>
                     <button onClick={async () => {
-                      const p = prompt(`New password for ${t.full_name} (min 8 characters):`);
-                      if (!p) return;
-                      try { await api(`/admin/teachers/${t.id}`, { method: 'PUT', body: { password: p } }); alert('Password reset. They will be asked to change it at next login.'); }
-                      catch (e: any) { alert(e.message); }
+                      if (!confirm(`Reset the password for ${t.full_name}? A temporary password will be generated and they will be asked to change it at next login.`)) return;
+                      try {
+                        const r = await api(`/admin/teachers/${t.id}`, { method: 'PUT', body: { reset_password: true } });
+                        alert(`Temporary password for ${t.full_name}:\n\n${r.initial_password}\n\nGive it to them — they will be asked to change it at first login.`);
+                      } catch (e: any) { alert(e.message); }
                     }} className="flex items-center gap-1 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-text hover:border-brand"><KeyRound size={13} /> Reset password</button>
                     <button onClick={async () => { await api(`/admin/teachers/${t.id}`, { method: 'PUT', body: { active: !t.active } }); load(); }} className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-text hover:border-brand">{t.active ? 'Deactivate' : 'Reactivate'}</button>
                   </div>

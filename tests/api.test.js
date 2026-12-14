@@ -182,6 +182,24 @@ test('admin: register a student, then read it back, then log the deletion', asyn
     admission_no: create.body.admission_no,
   });
   assert.strictEqual(dup.status, 409);
+
+  // the admission number can be edited later (the school issues the real ones)
+  const renamed = `ZZTEST-ADM-${stamp}`;
+  const edit = await c('PUT', `/api/admin/students/${create.body.id}`, { admission_no: renamed });
+  assert.strictEqual(edit.status, 200, JSON.stringify(edit.body));
+  const back = await c('GET', `/api/admin/students/${create.body.id}`);
+  assert.strictEqual(back.body.student.admission_no, renamed);
+  // and editing to an existing number is refused
+  const other = await c('POST', '/api/admin/students', {
+    full_name: `ZZTEST Other ${stamp}`,
+    class_id: cls.id,
+    arm_id: arm.id,
+    is_demo: true,
+  });
+  assert.strictEqual(other.status, 201, JSON.stringify(other.body));
+  createdStudents.push(other.body.id);
+  const clash = await c('PUT', `/api/admin/students/${create.body.id}`, { admission_no: other.body.admission_no });
+  assert.strictEqual(clash.status, 409);
 });
 
 test('admin: create a teacher account and assign a subject to them', async () => {
@@ -216,6 +234,15 @@ test('admin: create a teacher account and assign a subject to them', async () =>
     class_id: pair.class_id,
   });
   assert.ok([200, 201].includes(again.status));
+
+  // password reset generates a temporary password and forces a change at next login
+  const reset = await c('PUT', `/api/admin/teachers/${createdTeacherId}`, { reset_password: true });
+  assert.strictEqual(reset.status, 200, JSON.stringify(reset.body));
+  assert.ok(reset.body.initial_password && reset.body.initial_password.length >= 8);
+  const t = client();
+  const login = await t('POST', '/api/auth/login', { username, password: reset.body.initial_password });
+  assert.strictEqual(login.status, 200);
+  assert.strictEqual(login.body.user.must_change_password, true);
 });
 
 /* -------------------------------------------------------------- structure */

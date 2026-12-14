@@ -87,6 +87,15 @@ export default function Settings() {
         </Card>)}
 
         <div className="space-y-4">
+          <Card className="p-4">
+            <h2 className="text-sm font-bold text-text">My profile</h2>
+            <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <Field label="Full name"><p className="pt-2 text-sm font-semibold text-text">{me?.full_name || '—'}</p></Field>
+              <Field label="Username"><p className="pt-2 text-sm font-semibold text-text">@{me?.username || '—'}</p></Field>
+              <Field label="Role"><p className="pt-2 text-sm font-semibold text-text">{me?.role === 'super_admin' ? 'Super Administrator' : me?.role === 'principal' ? 'Principal' : 'Teacher'}</p></Field>
+              <Field label="Staff number"><p className="pt-2 text-sm font-semibold text-text">{(me as any)?.staff_no || '—'}</p></Field>
+            </div>
+          </Card>
           {isSuper && (<Card className="p-4">
             <h2 className="text-sm font-bold text-text">Assessment breakdown</h2>
             <p className="mt-0.5 text-xs text-muted">The maximum marks for each component. Teachers are validated against these; a total of 100 is the usual choice.</p>

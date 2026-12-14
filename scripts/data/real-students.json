@@ -46,20 +46,26 @@
         "Bamidele Juwon",
         "Abdul-Rauf Ali",
         "Matthew Ayomiposi",
-        "Idowu James"
+        "Idowu James",
+        "Rasheed AbdulMalik",
+        "Jolly Goodluck",
+        "Mah-Divine Favour"
       ],
-      "pending": [
+      "resolved": [
         {
           "pair": ["Rasheed AbdulMalik", "Rasheed Malik-Iyanulowa"],
-          "note": "Same boy (pick one spelling) or two different boys?"
+          "used": "Rasheed AbdulMalik",
+          "note": "Treated as one boy (class total is 12). Editable via Students → profile → Edit record."
         },
         {
           "pair": ["Jolly Goodluck", "Jolly Good-Luck"],
-          "note": "Almost certainly one boy; which spelling?"
+          "used": "Jolly Goodluck",
+          "note": "Standard Nigerian spelling."
         },
         {
           "pair": ["Mah-Divine Fabour", "Mah-Divine Favour"],
-          "note": "Almost certainly one boy; 'Favour' is the standard spelling."
+          "used": "Mah-Divine Favour",
+          "note": "'Fabour' read as a typo of 'Favour'."
         }
       ]
     },
