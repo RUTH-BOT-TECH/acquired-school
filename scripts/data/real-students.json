@@ -1,0 +1,124 @@
+{
+  "note": "Real (non-demo) student register supplied by the school owner in chat, 2026-12-14. Names are SURNAME FIRSTNAME [MIDDLE], as pasted. Import class by class, alphabetical (by surname = full-string sort). Admission numbers are auto-generated placeholders; the school will supply real ones later. 'pending' entries need the owner's confirmation before import.",
+  "classes": [
+    {
+      "class": "SS 2",
+      "count_target": 22,
+      "names": [
+        "Adelabu Daniel",
+        "Lanal Daniel",
+        "Erokaire Sharon Atomide",
+        "Kayode Emmanuel Odunayo",
+        "Ojo Matthew",
+        "Musa Annal Ayomide",
+        "Obiakor Immaculate",
+        "Jimoh Mubarak",
+        "Marindoti Ebenezer",
+        "Adelakun Godwin",
+        "Ohsa Chinobi Kelvin",
+        "Adesegun Atomide",
+        "Azeez Klariz",
+        "Odunmbaku Nathaniel",
+        "Olabode-Zainab Temitope",
+        "Erokaire Charlyn",
+        "Sapira Mary",
+        "Ajilore Desola",
+        "Adeaga Oluwabunmi",
+        "Giwa Mariam Oluwatosin",
+        "Akinsanya Sekinat"
+      ],
+      "pending": [
+        {
+          "partial": "Adebokale Motunrayo Adebọ…",
+          "note": "Surname truncated in the chat paste ('Adebọ…'). Confirm the full surname, then import as the 22nd student."
+        }
+      ]
+    },
+    {
+      "class": "JSS 1",
+      "count_target": 12,
+      "already": ["Chukwuma Emmanuel (student id 277, ACQ-2026-0069)"],
+      "names": [
+        "Amaku Moses",
+        "Akande Lateefat",
+        "Salako Oluwatobi",
+        "Adewuyi Paul",
+        "Bamidele Juwon",
+        "Abdul-Rauf Ali",
+        "Matthew Ayomiposi",
+        "Idowu James"
+      ],
+      "pending": [
+        {
+          "pair": ["Rasheed AbdulMalik", "Rasheed Malik-Iyanulowa"],
+          "note": "Same boy (pick one spelling) or two different boys?"
+        },
+        {
+          "pair": ["Jolly Goodluck", "Jolly Good-Luck"],
+          "note": "Almost certainly one boy; which spelling?"
+        },
+        {
+          "pair": ["Mah-Divine Fabour", "Mah-Divine Favour"],
+          "note": "Almost certainly one boy; 'Favour' is the standard spelling."
+        }
+      ]
+    },
+    {
+      "class": "JSS 3",
+      "count_target": 16,
+      "names": [
+        "Ebebe Destiny Blessing",
+        "Kenneth Blessing",
+        "Ogunsanya OluwaFikayomi",
+        "Olabandeko Obaloluwa",
+        "Ebebe Ifeanyi",
+        "Kareem Amid",
+        "Akinremi Taiwo",
+        "Matthew Anuoluwapo",
+        "Adesuyi Jomiloju",
+        "Ajibor Boluwatife Oladimeji",
+        "Atanda Oluwatunde",
+        "Akinremi Kenny",
+        "Olumosua Precious",
+        "Odunbaku Peter",
+        "Ayidu Rejoice",
+        "Ajilore Desire Daniel"
+      ]
+    },
+    {
+      "class": "SS 1",
+      "count_target": 9,
+      "names": [
+        "Adepoju Esther",
+        "Afolabi Esther",
+        "Salami Basit",
+        "Ogunfuwa Rodiat",
+        "Kenny Victor",
+        "Samuel Emmanuel",
+        "Olukan Rodiat",
+        "Olayiwola Eniola",
+        "Adebayo Opeyemi"
+      ]
+    },
+    {
+      "class": "SS 3",
+      "count_target": 14,
+      "names": [
+        "Adekunle Richard",
+        "Akinremi Damilare",
+        "Atanda Racheal",
+        "Hassan Nimotulahi Olamide",
+        "Isaac Daniel",
+        "Kareem Rukoyat",
+        "Sharaf Badira",
+        "Oyetunji Pamilerin",
+        "Olajesu Ayomide",
+        "Aregbesola Wareez",
+        "Akinwale Afeez",
+        "Yusuf Hadiat",
+        "Oyedokun Fathia",
+        "Okanlawon Samuel"
+      ]
+    }
+  ]
+}
