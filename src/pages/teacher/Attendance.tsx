@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api, termLabel } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert } from '../admin/AdminLayout';
 import { INPUT } from '../admin/Students';
+import TermClassArmPicker from './Picker';
 import { Save, CheckCircle2 } from 'lucide-react';
 
 const STATUSES = ['present', 'absent', 'late', 'excused'] as const;
@@ -17,7 +18,6 @@ interface Stu { id: number; admission_no: string; full_name: string; status: Sta
 export default function Attendance() {
   const [qs, setQs] = useSearchParams();
   const [lookup, setLookup] = useState<any>(null);
-  const [pairs, setPairs] = useState<any[]>([]);
   const [students, setStudents] = useState<Stu[]>([]);
   const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
   const [loading, setLoading] = useState(false);
@@ -30,10 +30,6 @@ export default function Attendance() {
   const termId = qs.get('term') || '';
 
   useEffect(() => { api('/structure/lookup').then(setLookup); }, []);
-  useEffect(() => {
-    if (!termId) return;
-    api(`/teacher/scope?term_id=${termId}`).then((r) => setPairs(r.pairs));
-  }, [termId]);
 
   const load = () => {
     if (!classId || !armId || !termId) return;
@@ -58,9 +54,7 @@ export default function Attendance() {
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   };
 
-  const setParam = (k: string, v: string) => { const n = new URLSearchParams(qs); n.set(k, v); setQs(n, { replace: true }); };
   const term = lookup?.terms.find((t: any) => String(t.id) === termId);
-  const pairOptions = pairs;
 
   if (!lookup) return <Spinner />;
 
@@ -69,9 +63,7 @@ export default function Attendance() {
       <PageHead title="Attendance" sub={term ? `${termLabel(term.number)} · tap a student to cycle status` : ''} />
 
       <div className="mb-4 flex flex-wrap gap-2">
-        <select value={termId} onChange={(e) => setParam('term', e.target.value)} className={INPUT}><option value="">Term…</option>{(lookup.terms || []).map((t: any) => { const s = lookup.sessions.find((x: any) => x.id === t.session_id); return <option key={t.id} value={t.id}>{s?.name} · {termLabel(t.number)}</option>; })}</select>
-        <select value={classId} onChange={(e) => setParam('class', e.target.value)} className={INPUT}><option value="">Class…</option>{pairOptions.map((p: any) => <option key={p.class_id} value={p.class_id}>{p.class_name}</option>)}</select>
-        <select value={armId} onChange={(e) => setParam('arm', e.target.value)} className={INPUT} disabled={!classId}><option value="">Arm…</option>{pairOptions.filter((p: any) => String(p.class_id) === classId).map((p: any) => <option key={p.arm_id} value={p.arm_id}>Arm {p.arm_name}</option>)}</select>
+        <TermClassArmPicker lookup={lookup} />
         <input type="date" value={day} onChange={(e) => setDay(e.target.value)} className={INPUT} />
       </div>
 

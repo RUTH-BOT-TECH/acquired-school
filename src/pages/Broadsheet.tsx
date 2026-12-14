@@ -69,14 +69,16 @@ export default function Broadsheet({ teacherMode = false }: { teacherMode?: bool
             return <option key={t.id} value={t.id}>{ses?.name} · {termLabel(t.number)}</option>;
           })}
         </select>
-        <select value={classId} onChange={(e) => { setClassId(e.target.value); setArmId(''); }} className={INPUT}>
+        <select value={classId} onChange={(e) => { const v = e.target.value; setClassId(v); const opts = (lookup?.arms || []).filter((a: any) => a.class_id === Number(v)); setArmId(opts.length === 1 ? String(opts[0].id) : ''); }} className={INPUT}>
           <option value="">Class…</option>
           {(lookup?.classes || []).map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        {arms.length !== 1 && (
         <select value={armId} onChange={(e) => setArmId(e.target.value)} className={INPUT} disabled={!classId}>
           <option value="">Arm…</option>
           {arms.map((a: any) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}
         </select>
+        )}
         <button disabled={!canLoad || busy} onClick={load} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Loading…' : 'Build broadsheet'}</button>
       </div>
 

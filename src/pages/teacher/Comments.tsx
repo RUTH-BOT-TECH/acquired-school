@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api, termLabel } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert } from '../admin/AdminLayout';
 import { INPUT } from '../admin/Students';
+import TermClassArmPicker from './Picker';
 import { Save } from 'lucide-react';
 
 /**
@@ -13,9 +14,8 @@ import { Save } from 'lucide-react';
 interface Stu { id: number; admission_no: string; full_name: string; teacher_comment: string | null; principal_comment: string | null; status: string | null }
 
 export default function Comments() {
-  const [qs, setQs] = useSearchParams();
+  const [qs] = useSearchParams();
   const [lookup, setLookup] = useState<any>(null);
-  const [pairs, setPairs] = useState<any[]>([]);
   const [students, setStudents] = useState<Stu[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState<number | null>(null);
@@ -27,10 +27,6 @@ export default function Comments() {
   const termId = qs.get('term') || '';
 
   useEffect(() => { api('/structure/lookup').then(setLookup); }, []);
-  useEffect(() => {
-    if (!termId) return;
-    api(`/teacher/scope?term_id=${termId}`).then((r) => setPairs(r.pairs));
-  }, [termId]);
 
   const load = () => {
     if (!classId || !armId || !termId) return;
@@ -42,7 +38,6 @@ export default function Comments() {
   };
   useEffect(load, [classId, armId, termId]);
 
-  const setParam = (k: string, v: string) => { const n = new URLSearchParams(qs); n.set(k, v); setQs(n, { replace: true }); };
   const term = lookup?.terms.find((t: any) => String(t.id) === termId);
 
   const save = async (s: Stu) => {
@@ -57,22 +52,20 @@ export default function Comments() {
 
   return (
     <>
-      <PageHead title="Class-teacher comments" sub={term ? `${termLabel(term.number)} · write the comment that prints on each report card` : 'Select the term, class and arm'} />
+      <PageHead title="Class-teacher comments" sub={term ? `${termLabel(term.number)} · write the comment that prints on each report card` : 'Select the class'} />
 
       <div className="mb-4 flex flex-wrap gap-2">
-        <select value={termId} onChange={(e) => setParam('term', e.target.value)} className={INPUT}><option value="">Term…</option>{(lookup.terms || []).map((t: any) => { const s = lookup.sessions.find((x: any) => x.id === t.session_id); return <option key={t.id} value={t.id}>{s?.name} · {termLabel(t.number)}</option>; })}</select>
-        <select value={classId} onChange={(e) => setParam('class', e.target.value)} className={INPUT}><option value="">Class…</option>{pairs.map((p: any) => <option key={p.class_id} value={p.class_id}>{p.class_name}</option>)}</select>
-        <select value={armId} onChange={(e) => setParam('arm', e.target.value)} className={INPUT} disabled={!classId}><option value="">Arm…</option>{pairs.filter((p: any) => String(p.class_id) === classId).map((p: any) => <option key={p.arm_id} value={p.arm_id}>Arm {p.arm_name}</option>)}</select>
+        <TermClassArmPicker lookup={lookup} />
       </div>
 
       {err && <div className="mb-3"><Alert>{err}</Alert></div>}
       {msg && <div className="mb-3"><Alert kind="success">{msg}</Alert></div>}
 
       {!termId || !classId || !armId ? null : loading ? <Spinner /> : students.length === 0 ? (
-        <Card className="p-6 text-center text-sm text-muted">No active students in this class arm.</Card>
+        <Card className="p-6 text-center text-sm text-muted">No active students in this class.</Card>
       ) : (
         <div className="space-y-3">
-          <p className="text-xs text-muted">You only see classes you teach. Saving a comment stores it on the student's result record; once the principal approves or results are published the field locks.</p>
+          <p className="text-xs text-muted">Only the form teacher of a class can save its comment. Saving stores it on the student's result record; once the principal approves or results are published the field locks.</p>
           {students.map((s) => {
             const locked = s.status === 'approved' || s.status === 'published';
             return (

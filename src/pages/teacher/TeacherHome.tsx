@@ -58,15 +58,16 @@ export default function TeacherHome() {
 
       {loading ? <Spinner /> : pairs.length === 0 ? (
         <Card className="p-6 text-center text-sm text-muted">
-          You have no class or subject assignments for this term yet. Contact the administrator to be assigned.
+          Nothing claimed yet. Open <Link to="/app/scores" className="font-semibold text-brand hover:underline">Score Entry</Link>, pick a class and the subject you teach, and it will appear here.
         </Card>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {pairs.map((p) => {
             const mine = assignments.filter((a) => a.class_id === p.class_id && (a.arm_id === null || a.arm_id === p.arm_id));
+            const multiArm = (lookup?.arms || []).filter((a: any) => a.class_id === p.class_id).length > 1;
             return (
               <Card key={`${p.class_id}:${p.arm_id}`} className="p-4">
-                <p className="text-base font-extrabold text-text">{p.class_name} <span className="text-brand">Arm {p.arm_name}</span></p>
+                <p className="text-base font-extrabold text-text">{p.class_name} {multiArm && <span className="text-brand">Arm {p.arm_name}</span>}</p>
                 {mine.length > 0 ? (
                   <ul className="mt-2 space-y-1.5">
                     {mine.map((a) => (
@@ -76,8 +77,9 @@ export default function TeacherHome() {
                       </li>
                     ))}
                   </ul>
-                ) : <p className="mt-1 text-xs text-muted">No subjects assigned in this class.</p>}
+                ) : <p className="mt-1 text-xs text-muted">No subjects yet — use Score Entry and choose the subject you teach.</p>}
                 <div className="mt-3 flex gap-2 border-t border-line pt-3">
+                  <Link to={`/app/scores?class=${p.class_id}&arm=${p.arm_id}&term=${termId}`} className="flex items-center gap-1 rounded-lg bg-brand/10 px-2.5 py-1.5 text-xs font-semibold text-brand-ink hover:bg-brand hover:text-white"><ClipboardList size={12} /> Score entry</Link>
                   <Link to={`/app/attendance?class=${p.class_id}&arm=${p.arm_id}&term=${termId}`} className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-text hover:border-brand"><UserCheck size={12} /> Attendance</Link>
                   <Link to={`/app/behaviour?class=${p.class_id}&arm=${p.arm_id}&term=${termId}`} className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-text hover:border-brand"><HeartHandshake size={12} /> Behaviour</Link>
                 </div>

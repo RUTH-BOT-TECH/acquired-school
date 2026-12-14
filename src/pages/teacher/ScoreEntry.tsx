@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { api, termLabel, ApiError } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert } from '../admin/AdminLayout';
 import { INPUT } from '../admin/Students';
+import TermClassArmPicker from './Picker';
 import { Save, Send, Lock, CheckCircle2, History } from 'lucide-react';
 
 interface Row {
@@ -14,8 +15,7 @@ interface Row {
 export default function ScoreEntry() {
   const [qs, setQs] = useSearchParams();
   const [lookup, setLookup] = useState<any>(null);
-  const [pairs, setPairs] = useState<any[]>([]);
-  const [assignments, setAssignments] = useState<any[]>([]);
+  const [classSubjects, setClassSubjects] = useState<any[]>([]);
 
   const classId = qs.get('class') || '';
   const armId = qs.get('arm') || '';
@@ -35,13 +35,8 @@ export default function ScoreEntry() {
 
   useEffect(() => {
     api('/structure/lookup').then((l) => setLookup(l));
+    api('/structure/class-subjects').then((r) => setClassSubjects(r.pairs || [])).catch(() => setClassSubjects([]));
   }, []);
-
-  // teacher scope for the chosen term
-  useEffect(() => {
-    if (!termId) return;
-    api(`/teacher/scope?term_id=${termId}`).then((r) => { setPairs(r.pairs); setAssignments(r.assignments || []); });
-  }, [termId]);
 
   const load = () => {
     if (!classId || !armId || !subjectId || !termId) return;
@@ -88,15 +83,17 @@ export default function ScoreEntry() {
   const arm = lookup?.arms.find((a: any) => String(a.id) === armId);
   const subj = lookup?.subjects.find((s: any) => String(s.id) === subjectId);
 
-  const myAssignments = useMemo(
-    () => assignments.filter((a) => String(a.class_id) === classId && (a.arm_id === null || String(a.arm_id) === armId)),
-    [assignments, classId, armId]
-  );
-  const pairOptions = useMemo(() => {
-    const seen = new Set<string>(); const out: any[] = [];
-    for (const p of pairs) { const k = `${p.class_id}:${p.arm_id}`; if (!seen.has(k)) { seen.add(k); out.push(p); } }
-    return out;
-  }, [pairs]);
+  // every subject offered in the chosen class — any teacher just picks theirs
+  const subjectOptions = useMemo(() => {
+    if (!lookup) return [];
+    const mapped = classSubjects
+      .filter((p: any) => String(p.class_id) === classId)
+      .map((p: any) => lookup.subjects.find((s: any) => s.id === p.subject_id))
+      .filter(Boolean);
+    return mapped.length ? mapped : lookup.subjects;
+  }, [lookup, classSubjects, classId]);
+
+  const multiArm = lookup ? lookup.arms.filter((a: any) => String(a.class_id) === classId).length > 1 : false;
 
   const setParam = (k: string, v: string) => {
     const next = new URLSearchParams(qs);
@@ -109,27 +106,13 @@ export default function ScoreEntry() {
 
   return (
     <>
-      <PageHead title="Score Entry" sub={cls && subj ? `${subj.name} · ${cls.name} ${arm?.name ? 'Arm ' + arm.name : ''} · ${session?.name} ${term ? termLabel(term.number) : ''}` : 'Choose a class and subject'} />
+      <PageHead title="Score Entry" sub={cls && subj ? `${subj.name} · ${cls.name}${multiArm && arm?.name ? ' Arm ' + arm.name : ''} · ${session?.name} ${term ? termLabel(term.number) : ''}` : 'Choose a class, then the subject you teach'} />
 
       <div className="mb-4 flex flex-wrap gap-2">
-        <select value={termId} onChange={(e) => setParam('term', e.target.value)} className={INPUT}>
-          <option value="">Term…</option>
-          {(lookup.terms || []).map((t: any) => {
-            const ses = lookup.sessions.find((s: any) => s.id === t.session_id);
-            return <option key={t.id} value={t.id}>{ses?.name} · {termLabel(t.number)}</option>;
-          })}
-        </select>
-        <select value={classId} onChange={(e) => setParam('class', e.target.value)} className={INPUT}>
-          <option value="">Class…</option>
-          {pairOptions.map((p: any) => <option key={p.class_id} value={p.class_id}>{p.class_name}</option>).reduce((acc: any[], el: any, i, arr) => acc.some((x) => x.key === el.key) ? acc : [...acc, el], [])}
-        </select>
-        <select value={armId} onChange={(e) => setParam('arm', e.target.value)} className={INPUT} disabled={!classId}>
-          <option value="">Arm…</option>
-          {pairOptions.filter((p: any) => String(p.class_id) === classId).map((p: any) => <option key={p.arm_id} value={p.arm_id}>Arm {p.arm_name}</option>)}
-        </select>
+        <TermClassArmPicker lookup={lookup} />
         <select value={subjectId} onChange={(e) => setParam('subject', e.target.value)} className={INPUT} disabled={!armId}>
           <option value="">Subject…</option>
-          {myAssignments.map((a: any) => <option key={a.subject_id} value={a.subject_id}>{a.subject_name}</option>)}
+          {subjectOptions.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </div>
 

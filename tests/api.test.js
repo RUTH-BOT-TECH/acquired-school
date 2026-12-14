@@ -22,6 +22,7 @@ if (!process.env.DATABASE_URL) {
 process.env.PORT = '0';
 const app = require(path.join(__dirname, '..', 'server', 'index.js'));
 const { one, q } = require(path.join(__dirname, '..', 'server', 'db.js'));
+const { hashPassword } = require(path.join(__dirname, '..', 'server', 'lib', 'auth.js'));
 
 let server;
 let base;
@@ -63,6 +64,22 @@ before(async () => {
   server = app.listen(0);
   await new Promise((r) => server.once('listening', r));
   base = `http://127.0.0.1:${server.address().port}`;
+  // clear the login-throttle counters so repeated runs (and the intentional
+  // bad-password test) don't trip the 429 limiter
+  await q('DELETE FROM app.login_attempts WHERE ok = FALSE');
+  // The seeded staff accounts are part of the fixtures: pin their passwords to
+  // the documented ones so the suite stays stable even after someone changes
+  // them on the live portal.
+  await q('UPDATE app.users SET password_hash = $1 WHERE username = $2', [
+    await hashPassword(process.env.ADMIN_PASSWORD || 'Admin#2026'), 'admin',
+  ]);
+  await q('UPDATE app.users SET password_hash = $1 WHERE username = $2', [
+    await hashPassword(process.env.PRINCIPAL_PASSWORD || 'Principal#2026'), 'principal',
+  ]);
+  const teacherHash = await hashPassword(process.env.TEACHER_PASSWORD || 'Teacher#2026');
+  await q('UPDATE app.users SET password_hash = $1, must_change_password = TRUE WHERE username IN ($2, $3)', [
+    teacherHash, 't.okafor', 't.bello',
+  ]);
 });
 
 after(async () => {
@@ -328,6 +345,41 @@ test('teacher: saving draft scores writes an audit trail', async () => {
     class_id: b5.class_id, arm_id: b5.arm_id, term_id: term.id, subject_id: subj.subject_id,
     entries: [{ student_id: row.student_id, ca1: row.ca1, ca2: row.ca2, exam: row.exam }],
   });
+});
+
+test('teacher: any subject can be chosen from the dropdown; saving claims it', async () => {
+  // no admin setup needed — the teacher picks the subject they own and saving
+  // scores claims the pairing onto their dashboard
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 't.bello', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
+  const lookup = await c('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+  const { cls, arm } = armOf(lookup.body, 'Basic 1');
+  const maths = lookup.body.subjects.find((s) => s.name === 'Mathematics');
+
+  // scratch student so no real record is touched
+  const admin = client();
+  await admin('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const stu = await admin('POST', '/api/admin/students', { full_name: 'ZZTEST Claim', class_id: cls.id, arm_id: arm.id, is_demo: true });
+  assert.strictEqual(stu.status, 201, JSON.stringify(stu.body));
+  createdStudents.push(stu.body.id);
+
+  // not assigned to her — but the sheet opens anyway
+  const sheet = await c('GET', `/api/teacher/score-sheet?class_id=${cls.id}&arm_id=${arm.id}&term_id=${term.id}&subject_id=${maths.id}`);
+  assert.strictEqual(sheet.status, 200);
+  const save = await c('POST', '/api/teacher/scores', {
+    class_id: cls.id, arm_id: arm.id, term_id: term.id, subject_id: maths.id,
+    entries: [{ student_id: stu.body.id, ca1: 7, ca2: 18, exam: 40 }],
+  });
+  assert.strictEqual(save.status, 200, JSON.stringify(save.body));
+
+  // the subject now shows up in her scope (dashboard)
+  const scope = await c('GET', `/api/teacher/scope?term_id=${term.id}`);
+  assert.ok(scope.body.assignments.some((a) => a.class_id === cls.id && a.subject_id === maths.id), 'saving should claim the subject');
+
+  // clean up the claimed pairing and the scratch student immediately
+  await q('DELETE FROM app.teacher_assignments WHERE teacher_id = (SELECT id FROM app.users WHERE username = $1) AND class_id = $2 AND subject_id = $3', ['t.bello', cls.id, maths.id]);
+  await q('DELETE FROM app.students WHERE id = $1', [stu.body.id]);
 });
 
 /* ------------------------------------------------------------------ results */

@@ -191,17 +191,19 @@ function AssignForm({ teacher, lookup, onDone }: { teacher: Teacher; lookup: any
       </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Class *">
-          <select value={classId} onChange={(e) => { setClassId(e.target.value); setArmId(''); }} className={INPUT}>
+          <select value={classId} onChange={(e) => { const v = e.target.value; setClassId(v); const opts = lookup.arms.filter((a: any) => a.class_id === Number(v)); setArmId(opts.length === 1 ? String(opts[0].id) : ''); }} className={INPUT}>
             <option value="">Select…</option>
             {lookup.classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
+        {armOptions.length !== 1 && (
         <Field label="Arm (optional)">
           <select value={armId} onChange={(e) => setArmId(e.target.value)} className={INPUT} disabled={!classId}>
             <option value="">Whole class (all arms)</option>
             {armOptions.map((a: any) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}
           </select>
         </Field>
+        )}
       </div>
       <div className="flex justify-end gap-2 pt-2">
         <button type="button" onClick={onDone} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Cancel</button>
@@ -235,17 +237,19 @@ function FormTeacherForm({ teacher, lookup, onDone }: { teacher: Teacher; lookup
       <p className="text-xs text-muted">The form teacher can write the class-teacher comment on report cards for this class arm{current ? ` in ${current.name}` : ''}. If a class arm already has one, it is replaced.</p>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Class *">
-          <select value={classId} onChange={(e) => { setClassId(e.target.value); setArmId(''); }} className={INPUT}>
+          <select value={classId} onChange={(e) => { const v = e.target.value; setClassId(v); const opts = lookup.arms.filter((a: any) => a.class_id === Number(v)); setArmId(opts.length === 1 ? String(opts[0].id) : ''); }} className={INPUT}>
             <option value="">Select…</option>
             {lookup.classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
         </Field>
+        {armOptions.length !== 1 && (
         <Field label="Arm *">
           <select value={armId} onChange={(e) => setArmId(e.target.value)} className={INPUT} disabled={!classId}>
             <option value="">Select…</option>
             {armOptions.map((a: any) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}
           </select>
         </Field>
+        )}
       </div>
       <div className="flex justify-end gap-2 pt-2">
         <button type="button" onClick={onDone} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Cancel</button>

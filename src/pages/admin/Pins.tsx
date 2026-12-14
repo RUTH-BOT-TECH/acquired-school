@@ -135,8 +135,8 @@ function GenForm({ lookup, onClose, onDone }: { lookup: any; onClose: () => void
       {err && <Alert>{err}</Alert>}
       <Alert kind="info">One PIN is generated for every active student in the chosen class arm. The PINs appear once, right after generation — save them before closing.</Alert>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Class *"><select value={classId} onChange={(e) => { setClassId(e.target.value); setArmId(''); }} className={INPUT}><option value="">Select…</option>{lookup.classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-        <Field label="Arm *"><select value={armId} onChange={(e) => setArmId(e.target.value)} className={INPUT} disabled={!classId}><option value="">Select…</option>{arms.map((a: any) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}</select></Field>
+        <Field label="Class *"><select value={classId} onChange={(e) => { const v = e.target.value; setClassId(v); const opts = lookup.arms.filter((a: any) => a.class_id === Number(v)); setArmId(opts.length === 1 ? String(opts[0].id) : ''); }} className={INPUT}><option value="">Select…</option>{lookup.classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+        {arms.length !== 1 && <Field label="Arm *"><select value={armId} onChange={(e) => setArmId(e.target.value)} className={INPUT} disabled={!classId}><option value="">Select…</option>{arms.map((a: any) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}</select></Field>}
       </div>
       <Field label="For which term?">
         <select value={termId} onChange={(e) => setTermId(e.target.value)} className={INPUT}>

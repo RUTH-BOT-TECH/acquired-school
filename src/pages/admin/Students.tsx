@@ -96,10 +96,12 @@ export default function Students() {
           <option value="">All classes</option>
           {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
         </select>
+        {classId && armOptions.length > 1 && (
         <select value={armId} onChange={(e) => { setArmId(e.target.value); setPage(1); }} className="rounded-lg border border-line bg-surface px-3 py-2.5 text-sm outline-none">
           <option value="">All arms</option>
           {armOptions.map((a) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}
         </select>
+        )}
       </div>
 
       {error && <div className="mb-3"><Alert>{error}</Alert></div>}
@@ -231,17 +233,19 @@ function RegisterModal({ classes, arms, onClose, onDone }: { classes: Cls[]; arm
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Class *">
-            <select required value={form.class_id} onChange={(e) => { set('class_id', e.target.value); set('arm_id', ''); }} className={INPUT}>
+            <select required value={form.class_id} onChange={(e) => { const v = e.target.value; set('class_id', v); const opts = arms.filter((a) => a.class_id === Number(v)); set('arm_id', opts.length === 1 ? String(opts[0].id) : ''); }} className={INPUT}>
               <option value="">Select…</option>
               {classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
+          {armOptions.length !== 1 && (
           <Field label="Arm *">
             <select required value={form.arm_id} onChange={(e) => set('arm_id', e.target.value)} className={INPUT} disabled={!form.class_id}>
               <option value="">Select…</option>
               {armOptions.map((a) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}
             </select>
           </Field>
+          )}
         </div>
         <div className="grid grid-cols-2 gap-3">
           <Field label="Guardian name"><input value={form.guardian_name} onChange={(e) => set('guardian_name', e.target.value)} className={INPUT} /></Field>

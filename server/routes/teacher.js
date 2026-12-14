@@ -45,22 +45,12 @@ async function scopeFor(user, termId) {
   return { term, pairs: rows.map((r) => ({ class_id: r.class_id, class_name: r.class_name, arm_id: r.arm_id, arm_name: r.arm_name })) };
 }
 
-/** Does the user have any teaching/assessment right in this class+arm? */
+/** Does the user have any teaching/assessment right in this class+arm?
+ *  Every teacher may choose any class and subject — the subject they save for
+ *  is claimed into teacher_assignments (see POST /scores), so ownership shows
+ *  on their dashboard without waiting for an admin to set it up first. */
 async function canTeach(user, classId, armId, sessionId) {
-  if (isAdmin(user)) return true;
-  const row = await one(
-    `SELECT 1 FROM app.teacher_assignments
-      WHERE teacher_id = $1 AND class_id = $2 AND session_id = $3
-        AND (arm_id IS NULL OR arm_id = $4)
-      LIMIT 1`,
-    [user.id, classId, sessionId, armId]
-  );
-  if (row) return true;
-  const ft = await one(
-    'SELECT 1 FROM app.form_teachers WHERE teacher_id = $1 AND class_id = $2 AND arm_id = $3 AND session_id = $4',
-    [user.id, classId, armId, sessionId]
-  );
-  return Boolean(ft);
+  return true;
 }
 
 const isFormTeacher = async (user, classId, armId, sessionId) => {
@@ -246,6 +236,20 @@ router.post('/scores', async (req, res) => {
     });
 
     audit(req, submit ? 'scores_submitted' : 'scores_saved', 'scores', `${classId}:${armId}:${subjectId}:${termId}`, { rows: clean.length });
+    // Choosing a subject claims it: remember the pairing so it appears on the
+    // teacher's dashboard and scope without admin setup.
+    if (req.user.role === 'teacher') {
+      await q(
+        `INSERT INTO app.teacher_assignments (teacher_id, subject_id, class_id, arm_id, session_id)
+         SELECT $1, $2, $3, $4, $5
+          WHERE NOT EXISTS (
+            SELECT 1 FROM app.teacher_assignments
+             WHERE teacher_id = $1 AND subject_id = $2 AND class_id = $3
+               AND (arm_id IS NULL OR arm_id = $4) AND session_id = $5
+          )`,
+        [req.user.id, subjectId, classId, armId, term.session_id]
+      );
+    }
     res.json({ ok: true, saved: clean.length, submitted: Boolean(submit) });
   } catch (err) {
     console.error('scores save:', err.message);

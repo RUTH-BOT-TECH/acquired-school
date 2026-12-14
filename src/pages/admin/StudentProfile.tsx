@@ -97,7 +97,7 @@ export default function StudentProfile() {
           <h2 className="text-sm font-bold text-text">Student details</h2>
           <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
             {[
-              ['Admission number', st.admission_no], ['Class', `${st.class_name} · Arm ${st.arm_name}`],
+              ['Admission number', st.admission_no], ['Class', arms.filter((a) => a.class_id === st.class_id).length > 1 ? `${st.class_name} · Arm ${st.arm_name}` : st.class_name],
               ['Date of birth', st.dob ? fmtDate(st.dob) : '—'], ['Gender', st.gender ? st.gender[0].toUpperCase() + st.gender.slice(1) : '—'],
               ['Guardian', st.guardian_name || '—'], ['Guardian phone', st.guardian_phone || '—'],
               ['Guardian email', st.guardian_email || '—'], ['Address', st.address || '—'],
@@ -152,8 +152,8 @@ function EditForm({ st, classes, arms, onClose, onDone }: {
         <Field label="Gender"><select value={f.gender} onChange={(e) => set('gender', e.target.value)} className={INPUT}><option value="">Select…</option><option value="male">Male</option><option value="female">Female</option></select></Field>
       </div>
       <div className="grid grid-cols-2 gap-3">
-        <Field label="Class"><select value={f.class_id} onChange={(e) => { set('class_id', e.target.value); set('arm_id', ''); }} className={INPUT}>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
-        <Field label="Arm"><select value={f.arm_id} onChange={(e) => set('arm_id', e.target.value)} className={INPUT}>{armOptions.map((a) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}</select></Field>
+        <Field label="Class"><select value={f.class_id} onChange={(e) => { const v = e.target.value; set('class_id', v); const opts = arms.filter((a) => a.class_id === Number(v)); set('arm_id', opts.length === 1 ? String(opts[0].id) : ''); }} className={INPUT}>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+        {armOptions.length !== 1 && <Field label="Arm"><select value={f.arm_id} onChange={(e) => set('arm_id', e.target.value)} className={INPUT}>{armOptions.map((a) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}</select></Field>}
       </div>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Guardian name"><input value={f.guardian_name} onChange={(e) => set('guardian_name', e.target.value)} className={INPUT} /></Field>
