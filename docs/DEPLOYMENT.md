@@ -53,11 +53,20 @@ connects as the owner and enforces RBAC itself) can reach the data.
    ```json
    {
      "version": 2,
-     "builds": [{ "src": "api/index.js", "use": "@vercel/node",
-                  "config": { "includeFiles": ["dist/**", "public/**"] } }],
-     "routes": [{ "src": "/(.*)", "dest": "/api/index.js" }]
+     "buildCommand": "npm run build",
+     "outputDirectory": "dist",
+     "functions": {
+       "api/index.js": { "includeFiles": ["dist/index.html"], "memory": 1024, "maxDuration": 30 }
+     },
+     "rewrites": [{ "source": "/(.*)", "destination": "/api/index.js" }]
    }
    ```
+
+   Vercel builds the Vite app, serves `dist/` as static CDN files, and sends
+   only the remaining paths (the `/api/*` routes and the SPA fallback) to the
+   Node function. **Do not put `dist/**` in the function's `includeFiles`** —
+   Vercel transpiles ESM files inside a Node function to CommonJS, which
+   breaks the browser bundle (blank page).
 
 4. **Environment variables** (Production, Preview and Development):
 
