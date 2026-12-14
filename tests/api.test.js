@@ -258,7 +258,7 @@ test('teacher: scope only contains assigned classes; score sheet validates the m
   const sheet = await c('GET', `/api/teacher/score-sheet?class_id=${jss1.class_id}&arm_id=${jss1.arm_id}&term_id=${term.id}&subject_id=${subj.subject_id}`);
   assert.strictEqual(sheet.status, 200);
   assert.strictEqual(sheet.body.locked, true);
-  assert.deepStrictEqual(sheet.body.assessment, { ca1: 20, ca2: 20, exam: 60 });
+  assert.deepStrictEqual(sheet.body.assessment, { ca1: 10, ca2: 30, exam: 60 });
 
   // out-of-range scores are refused with per-student problems
   const bad = await c('POST', '/api/teacher/scores', {
@@ -283,7 +283,7 @@ test('teacher: saving draft scores writes an audit trail', async () => {
 
   const save = await c('POST', '/api/teacher/scores', {
     class_id: b5.class_id, arm_id: b5.arm_id, term_id: term.id, subject_id: subj.subject_id,
-    entries: [{ student_id: row.student_id, ca1: 12.5, ca2: 11, exam: 40 }],
+    entries: [{ student_id: row.student_id, ca1: 8.5, ca2: 22, exam: 40 }],
   });
   assert.strictEqual(save.status, 200, JSON.stringify(save.body));
   assert.strictEqual(save.body.saved, 1);
@@ -294,7 +294,7 @@ test('teacher: saving draft scores writes an audit trail', async () => {
     entries: [{ student_id: row.student_id, ca1: 99, ca2: 11, exam: 40 }],
   });
   assert.strictEqual(invalid.status, 422);
-  assert.match(invalid.body.problems[0].error, /First CA cannot exceed 20/);
+  assert.match(invalid.body.problems[0].error, /First CA cannot exceed 10/);
 
   // restore the seeded value so the demo data is unchanged
   await c('POST', '/api/teacher/scores', {
@@ -406,4 +406,22 @@ test('public check: an unpublished class (SS 1 approved) stays hidden', async ()
   // the generate response carries no row id — look it up by batch for cleanup
   const list = await admin('GET', '/api/pins');
   for (const p of (list.body.pins || []).filter((x) => x.batch === gen.body.batch)) createdPins.push(p.id);
+});
+
+test('grading: decimal totals take the band they reach (79.5 is a B, not blank)', () => {
+  const { gradeFor } = require(path.join(__dirname, '..', 'server', 'lib', 'academics.js'));
+  const bands = [
+    { min_mark: 80, max_mark: 100, grade: 'A', remark: 'Excellent' },
+    { min_mark: 70, max_mark: 79, grade: 'B', remark: 'Very Good' },
+    { min_mark: 60, max_mark: 69, grade: 'C', remark: 'Good' },
+    { min_mark: 50, max_mark: 59, grade: 'D', remark: 'Pass' },
+    { min_mark: 40, max_mark: 49, grade: 'E', remark: 'Fair' },
+    { min_mark: 0, max_mark: 39, grade: 'F', remark: 'Fail' },
+  ];
+  assert.deepStrictEqual(gradeFor(79.5, bands), { grade: 'B', remark: 'Very Good' });
+  assert.deepStrictEqual(gradeFor(69.75, bands), { grade: 'C', remark: 'Good' });
+  assert.deepStrictEqual(gradeFor(39.5, bands), { grade: 'F', remark: 'Fail' });
+  assert.deepStrictEqual(gradeFor(80, bands), { grade: 'A', remark: 'Excellent' });
+  assert.deepStrictEqual(gradeFor(0, bands), { grade: 'F', remark: 'Fail' });
+  assert.deepStrictEqual(gradeFor(null, bands), { grade: null, remark: null });
 });

@@ -14,7 +14,7 @@ export default function Settings() {
   const { me } = useAuth();
   const isSuper = me?.role === 'super_admin';
   const [school, setSchool] = useState<any>({ name: '', motto: '', address: '', phone: '', email: '' });
-  const [assessment, setAssessment] = useState({ ca1: 20, ca2: 20, exam: 60 });
+  const [assessment, setAssessment] = useState({ ca1: 10, ca2: 30, exam: 60 });
   const [pwd, setPwd] = useState({ current_password: '', new_password: '', confirm: '' });
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');

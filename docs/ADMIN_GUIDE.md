@@ -86,7 +86,7 @@ totals, averages, grades and positions, plus class averages per subject.
 **Print** (A4 landscape), **Excel** (`.xlsx`), or **PDF**.
 
 ### Grading
-- **Assessment maxima** — CA1, CA2, Exam (default 20 / 20 / 60). Scores above
+- **Assessment maxima** — CA1, CA2, Exam (default 10 / 30 / 60 = 100). Scores above
   the max are rejected at entry.
 - **Grading scale** — default 80–100 A Excellent · 70–79 B Very Good ·
   60–69 C Good · 50–59 D Pass · 40–49 E Fair · 0–39 F Fail. Edit band
@@ -111,7 +111,7 @@ attendance statistics, and a term-over-term comparison.
   address, phone, email. They appear on the report card PDF, the header and
   the portal.
 - **Assessment breakdown** — the maximum marks for First CA, Second CA and
-  Exam (default 20 / 20 / 60 = 100). Teacher score entry is validated against
+  Exam (default 10 / 30 / 60 = 100). Teacher score entry is validated against
   these.
 - **Change my password** — any signed-in staff member can change their own
   password from their **Account** page (principal and teachers see the same

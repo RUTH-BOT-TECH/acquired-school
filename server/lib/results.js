@@ -186,7 +186,7 @@ async function buildReportCard(studentId, termId) {
   return {
     generated_at: new Date().toISOString(),
     school: settings.school || {},
-    assessment: settings.assessment || { ca1: 20, ca2: 20, exam: 60 },
+    assessment: settings.assessment || { ca1: 10, ca2: 30, exam: 60 },
     rating_scale: settings.rating_scale || { max: 5 },
     student: {
       id: student.id,

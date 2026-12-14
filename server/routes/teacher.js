@@ -113,7 +113,7 @@ router.get('/score-sheet', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'This class is not yours' });
     }
     const settings = await getSettings();
-    const assessment = settings.assessment || { ca1: 20, ca2: 20, exam: 60 };
+    const assessment = settings.assessment || { ca1: 10, ca2: 30, exam: 60 };
     const bands = await getDefaultBands();
     const approval = await one('SELECT status FROM app.result_approvals WHERE term_id = $1 AND student_id IN (SELECT id FROM app.students WHERE class_id = $2 AND arm_id = $3) LIMIT 1', [termId, classId, armId]);
     const locked = approval && ['approved', 'published'].includes(approval.status);
@@ -165,7 +165,7 @@ router.post('/scores', async (req, res) => {
       return res.status(403).json({ ok: false, error: 'This class is not yours' });
     }
     const settings = await getSettings();
-    const max = settings.assessment || { ca1: 20, ca2: 20, exam: 60 };
+    const max = settings.assessment || { ca1: 10, ca2: 30, exam: 60 };
 
     // approval gate: never change scores once the principal approved or results published
     const state = await one(

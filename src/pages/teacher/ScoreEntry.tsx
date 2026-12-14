@@ -23,7 +23,7 @@ export default function ScoreEntry() {
   const termId = qs.get('term') || '';
 
   const [rows, setRows] = useState<Row[]>([]);
-  const [assessment, setAssessment] = useState({ ca1: 20, ca2: 20, exam: 60 });
+  const [assessment, setAssessment] = useState({ ca1: 10, ca2: 30, exam: 60 });
   const [locked, setLocked] = useState(false);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');

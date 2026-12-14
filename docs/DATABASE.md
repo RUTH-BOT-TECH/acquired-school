@@ -9,9 +9,10 @@ in `app._migrations`, so each file runs exactly once.
 | File | What it does |
 |---|---|
 | `001_schema.sql` | All tables, indexes, constraints; RLS enablement; revokes schema access from `PUBLIC`/`anon`/`authenticated` |
-| `002_reference.sql` | Reference data: 12 classes + arm A, 21 subjects + class-level mappings, the default grading scale (80–100 A … 0–39 F), 13 rating items (7 affective, 6 psychomotor), settings (`school`, `assessment` 20/20/60, `rating_scale` 1–5), session 2026/2027 + 3 terms (T1 current 2026-09-14 → 2026-12-18, next resumption 2027-01-11; T2 2027-01-11 → 2027-04-02, next 2027-04-26; T3 2027-04-26 → 2027-07-16, next 2027-09-13) |
+| `002_reference.sql` | Reference data: 12 classes + arm A, 21 subjects + class-level mappings, the default grading scale (80–100 A … 0–39 F), 13 rating items (7 affective, 6 psychomotor), settings (`school`, `assessment` 20/20/60 — retuned to 10/30/60 by migration 005, `rating_scale` 1–5), session 2026/2027 + 3 terms (T1 current 2026-09-14 → 2026-12-18, next resumption 2027-01-11; T2 2027-01-11 → 2027-04-02, next 2027-04-26; T3 2027-04-26 → 2027-07-16, next 2027-09-13) |
 | `003_teacher_assignment_dedupe.sql` | Removes duplicate teacher assignments and adds a partial unique index `teacher_assignments_identity (teacher_id, subject_id, class_id, session_id, COALESCE(arm_id,-1))` so "whole class" (`arm_id IS NULL`) assignments can't stack up (NULL ≠ NULL in a normal UNIQUE) |
 | `004_audit_log_reason.sql` | Adds `app.audit_log.reason TEXT` — the audit helper had always written it and every audit insert was silently failing |
+| `005_assessment_10_30_60.sql` | Changes the assessment breakdown to CA1 10 · CA2 30 · Exam 60 (still /100); rescales the seeded demo scores to the new maxima |
 
 ### Adding a migration
 
@@ -46,7 +47,7 @@ Create `db/migrations/005_<name>.sql` with idempotent SQL
 | `check_attempts` | Public result-check attempts (`admission_no, ip, ok, at`) for the 10-per-10-minutes IP rate limit |
 | `result_approvals` | Workflow state per `(student_id, term_id)`: `status ∈ draft·submitted·returned·approved·published`; `teacher_comment`, `principal_comment`, `return_reason`; who/when for submit, review and publish. UNIQUE `(student_id, term_id)` |
 | `audit_log` | `actor_id, actor, role, action, entity, entity_id, detail JSONB, reason, ip, at` — the reason column arrives in migration 004 |
-| `settings` | JSONB key/value: `school` (name, motto, address, phone, email), `assessment` ({ca1:20, ca2:20, exam:60}), `rating_scale` ({max:5, labels}) |
+| `settings` | JSONB key/value: `school` (name, motto, address, phone, email), `assessment` ({ca1:10, ca2:30, exam:60}), `rating_scale` ({max:5, labels}) |
 
 > `published_results` from the spec is deliberately represented by
 > `result_approvals.status = 'published'` + the publish audit row, rather than a

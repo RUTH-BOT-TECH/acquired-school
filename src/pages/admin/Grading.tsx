@@ -48,7 +48,7 @@ export default function Grading() {
           <p className="text-sm font-bold text-text">{scales.find((s) => s.id === scaleId)?.name || 'Scale'}</p>
           <button onClick={() => setBands((b) => [...b, { min_mark: 0, max_mark: 0, grade: '', remark: '' }])} className="flex items-center gap-1 rounded-lg border border-line px-2.5 py-1.5 text-xs font-semibold text-brand hover:border-brand"><Plus size={13} /> Add band</button>
         </div>
-        <p className="mt-1 text-xs text-muted">Scores outside every band fall to the lowest band. Bands never overlap in a valid scale — check the boundaries: 80–100, 70–79, 60–69, 50–59, 40–49, 0–39.</p>
+        <p className="mt-1 text-xs text-muted">A total takes the band whose minimum it reaches — so 79.5 is graded in 70–79 (B), not left blank. Check the boundaries: 80–100, 70–79, 60–69, 50–59, 40–49, 0–39.</p>
 
         <div className="mt-4 space-y-2">
           {bands.map((b, i) => (

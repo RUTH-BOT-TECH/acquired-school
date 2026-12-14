@@ -28,18 +28,22 @@ function totalScore(ca1, ca2, exam) {
 /**
  * Grade + remark for a total, from bands like
  *   [{min_mark: 80, max_mark: 100, grade: 'A', remark: 'Excellent'}, …]
- * Bands are matched high-to-low so overlapping misconfiguration can't hide.
+ * A total takes the grade of the highest band whose minimum it reaches, so a
+ * decimal total like 79.5 lands in the 70–79 band instead of falling through
+ * the gap between whole-number bands. Bands are matched high-to-low so
+ * overlapping misconfiguration can't hide. Totals below the lowest band still
+ * fall to that band.
  */
 function gradeFor(total, bands) {
   if (total === null) return { grade: null, remark: null };
-  const sorted = [...bands].sort((a, b) => b.min_mark - a.min_mark);
+  const sorted = [...bands].sort((a, b) => Number(b.min_mark) - Number(a.min_mark));
   for (const b of sorted) {
-    if (total >= Number(b.min_mark) && total <= Number(b.max_mark)) {
+    if (total >= Number(b.min_mark)) {
       return { grade: b.grade, remark: b.remark };
     }
   }
   const lowest = sorted[sorted.length - 1];
-  if (lowest && total < Number(lowest.min_mark)) return { grade: lowest.grade, remark: lowest.remark };
+  if (lowest) return { grade: lowest.grade, remark: lowest.remark };
   return { grade: null, remark: null };
 }
 

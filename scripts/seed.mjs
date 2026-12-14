@@ -145,8 +145,8 @@ if (process.env.SEED_DEMO === '1') {
       const ability = 0.45 + rand() * 0.5; // 45%..95%
       for (const sid of subjectsByClass.get(st.cls.id) || []) {
         const jitter = () => Math.min(1, Math.max(0, ability + (rand() - 0.5) * 0.3));
-        const ca1 = Math.round(20 * jitter() * 2) / 2;
-        const ca2 = Math.round(20 * jitter() * 2) / 2;
+        const ca1 = Math.round(10 * jitter() * 2) / 2;
+        const ca2 = Math.round(30 * jitter() * 2) / 2;
         const exam = Math.round(60 * jitter() * 2) / 2;
         scoreRows.push([st.id, sid, cur.term_id, ca1, ca2, exam]);
       }

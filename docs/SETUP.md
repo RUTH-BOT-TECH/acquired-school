@@ -17,7 +17,7 @@ authentication, and PDF/Excel exports.
 | **Students** | Register/edit, auto admission numbers, passport photo (JPG/PNG, stored in the DB), class + arm, guardian details, bulk Excel import |
 | **Classes** | Basic 1–6, JSS 1–3, SS 1–3; arms A/B/C creatable per class; subject mapping per class |
 | **Subjects** | 21 subjects, toggle which class offers which |
-| **Teachers** | Scoped to assigned class/subject pairs only; CA1 (20) + CA2 (20) + Exam (60) entry with max validation, drafts, submit for approval, change history |
+| **Teachers** | Scoped to assigned class/subject pairs only; CA1 (10) + CA2 (30) + Exam (60) entry with max validation, drafts, submit for approval, change history |
 | **Grading** | Default 80–100 A … 0–39 F scale, editable; customisable assessment breakdown (CA1/CA2/Exam maxima) |
 | **Workflow** | Teacher submits → Principal approves or returns (with reason) → Registrar (super admin) publishes → only published results are visible on the portal; corrections are audited |
 | **Report card** | Printable A4 PDF per student — logo, motto, photo, biodata, score table, average, position, grading scale, attendance, affective + psychomotor ratings, teacher/principal comments, next-term resumption date, three signature lines |
@@ -168,7 +168,7 @@ See `.env.example`. The only required one is `DATABASE_URL`.
 - **Default grading scale:** 80–100 A Excellent · 70–79 B Very Good ·
   60–69 C Good · 50–59 D Pass · 40–49 E Fair · 0–39 F Fail (editable in
   Admin → Grading).
-- **Assessment maxima:** CA1 20 · CA2 20 · Exam 60 (editable in Admin →
+- **Assessment maxima:** CA1 10 · CA2 30 · Exam 60 (editable in Admin →
   Grading; teachers are validated against the current maxima).
 - **Result PINs** are generated per student or per class in Admin → PINs;
   they are shown once, printed for distribution, and stored only as SHA-256
