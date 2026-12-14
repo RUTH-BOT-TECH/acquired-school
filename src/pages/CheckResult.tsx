@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, termLabel } from '../lib/api';
 import { buildReportCardPdf, type CardData } from '../lib/card';
@@ -27,13 +27,17 @@ export default function CheckResult() {
   const [busy, setBusy] = useState(false);
   const [card, setCard] = useState<(CardData & { photo_data_url?: string | null }) | null>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [lookupErr, setLookupErr] = useState(false);
 
-  // lazy-load the term list on first focus of the select
+  // Load the session / term list when the page opens, so the dropdowns are
+  // already filled before anyone taps them (tapping used to open an empty
+  // native select while the fetch was still in flight).
   const ensureLookup = async () => {
     if (lookup) return;
     try {
       const r = await api<Lookup & { ok: boolean }>('/structure/lookup-pub');
       setLookup({ sessions: r.sessions, terms: r.terms });
+      setLookupErr(false);
       const cur = r.terms.find((t) => (t as any).is_current);
       const sess = cur ? cur.session_id : r.sessions[0]?.id;
       if (sess) {
@@ -42,9 +46,12 @@ export default function CheckResult() {
         if (t) setTermId(String(t.id));
       }
     } catch {
-      setLookup({ sessions: [], terms: [] });
+      setLookupErr(true);
     }
   };
+
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { ensureLookup(); }, []);
 
   const termsForSession = lookup ? lookup.terms.filter((t) => t.session_id === Number(sessionId)) : [];
 
@@ -134,15 +141,16 @@ export default function CheckResult() {
               <label className="block text-xs font-bold uppercase tracking-wider text-muted">Academic Session</label>
               <select
                 value={sessionId}
-                onFocus={ensureLookup}
+                disabled={!lookup}
                 onChange={(e) => {
                   setSessionId(e.target.value);
-                  const t = lookup?.terms.find((x) => x.session_id === Number(e.target.value));
+                  const opts = lookup ? lookup.terms.filter((x) => x.session_id === Number(e.target.value)) : [];
+                  const t = opts.find((x) => x.is_current) || opts[0];
                   setTermId(t ? String(t.id) : '');
                 }}
-                className="mt-1.5 w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30"
+                className="mt-1.5 w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-60"
               >
-                <option value="">Select…</option>
+                <option value="">{lookup ? 'Select…' : 'Loading…'}</option>
                 {(lookup?.sessions || []).map((s) => (
                   <option key={s.id} value={s.id}>{s.name}</option>
                 ))}
@@ -152,17 +160,23 @@ export default function CheckResult() {
               <label className="block text-xs font-bold uppercase tracking-wider text-muted">Term</label>
               <select
                 value={termId}
-                onFocus={ensureLookup}
+                disabled={!lookup || !sessionId}
                 onChange={(e) => setTermId(e.target.value)}
-                className="mt-1.5 w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30"
+                className="mt-1.5 w-full rounded-lg border border-line bg-surface px-3 py-2.5 text-sm text-text outline-none focus:ring-2 focus:ring-brand/30 disabled:opacity-60"
               >
-                <option value="">Select…</option>
+                <option value="">{lookup ? 'Select…' : 'Loading…'}</option>
                 {termsForSession.map((t) => (
-                  <option key={t.id} value={t.id}>{termLabel(t.number)}</option>
+                  <option key={t.id} value={t.id}>{termLabel(t.number)}{t.is_current ? ' (current)' : ''}</option>
                 ))}
               </select>
             </div>
           </div>
+          {lookupErr && (
+            <p className="mt-2 text-xs text-bad">
+              Could not load the session and term list.{' '}
+              <button type="button" onClick={() => { setLookupErr(false); ensureLookup(); }} className="font-semibold underline">Try again</button>
+            </p>
+          )}
 
           <button
             type="submit"
