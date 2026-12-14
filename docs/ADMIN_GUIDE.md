@@ -46,8 +46,9 @@ are published vs pending, the current session/term, and recent activity.
   if you want to restrict them to one arm; leave arm blank = the whole class).
   A teacher sees **only** their assigned class/subject pairs when entering
   scores.
-- **Form teacher** — set which teacher writes the class-teacher comment for a
-  class/arm. (Set in Structure → Form teachers, or when editing a class.)
+- **Form teacher** — click **Form teacher** on a teacher's card to choose the
+  class + arm they write the class-teacher comment for. The assignment shows
+  as a green badge on the teacher's card and can be cleared there too.
 - Deactivate a teacher (account disabled) or delete.
 
 ### Structure
@@ -105,10 +106,16 @@ attendance statistics, and a term-over-term comparison.
   given), so it cannot open anyone else's result.
 - **Revoke** a PIN if it leaks; the list shows active/revoked, uses, last use.
 
-### Settings
-School name, motto (*BUILDING NEW GENERATION*), address, phone, email — these
-appear on the report card PDF, the header and the portal. Change your own
-password here too.
+### Settings (super administrator)
+- **School details** — school name, motto (*BUILDING NEW GENERATION*),
+  address, phone, email. They appear on the report card PDF, the header and
+  the portal.
+- **Assessment breakdown** — the maximum marks for First CA, Second CA and
+  Exam (default 20 / 20 / 60 = 100). Teacher score entry is validated against
+  these.
+- **Change my password** — any signed-in staff member can change their own
+  password from their **Account** page (principal and teachers see the same
+  page without the school settings).
 
 ---
 
@@ -137,8 +144,10 @@ password here too.
   save. Term totals appear on the report card.
 - **Behaviour** — for each student rate all 13 items (7 affective, 6
   psychomotor) 1–5; save.
-- **Comments** — form teachers write the class-teacher comment for each
-  student.
+- **Class Comments** — form teachers write the class-teacher comment for each
+  student in the class arm they are form teacher of (locked once the principal
+  approves or results are published).
+- **Account** — change your own password.
 - **My classes** shows the classes you are assigned to and their status.
 
 ## 4. Parents and students — the result portal
