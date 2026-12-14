@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, termLabel } from '../../lib/api';
+import { useAuth } from '../../App';
 import { PageHead, Card, Spinner } from '../admin/AdminLayout';
 import { ClipboardList, UserCheck, HeartHandshake } from 'lucide-react';
 
@@ -8,6 +9,7 @@ interface Pair { class_id: number; class_name: string; arm_id: number; arm_name:
 interface Assignment { class_id: number; arm_id: number | null; subject_id: number; subject_name: string; }
 
 export default function TeacherHome() {
+  const { me } = useAuth();
   const [lookup, setLookup] = useState<any>(null);
   const [termId, setTermId] = useState('');
   const [pairs, setPairs] = useState<Pair[]>([]);
@@ -39,6 +41,20 @@ export default function TeacherHome() {
           })}
         </select>
       } />
+
+      <Card className="mb-4 flex items-center gap-3 p-4">
+        <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-brand/15 text-sm font-extrabold text-brand-ink">
+          {(me?.full_name || '?').split(' ').map((w) => w[0]).slice(-2).join('').toUpperCase()}
+        </span>
+        <div className="min-w-0">
+          <p className="text-sm font-extrabold text-text">Welcome back, {me?.full_name}</p>
+          <p className="truncate text-xs text-muted">
+            {assignments.length > 0
+              ? `You are assigned to ${assignments.length} subject${assignments.length === 1 ? '' : 's'} across ${pairs.length} class${pairs.length === 1 ? '' : 'es'} this term.`
+              : 'You are signed in to the staff portal.'}
+          </p>
+        </div>
+      </Card>
 
       {loading ? <Spinner /> : pairs.length === 0 ? (
         <Card className="p-6 text-center text-sm text-muted">

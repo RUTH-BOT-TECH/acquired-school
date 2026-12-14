@@ -97,16 +97,6 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/check" element={<CheckResult />} />
         <Route path="/login" element={<Login />} />
-        <Route
-          path="/app"
-          element={
-            <Protected>
-              <>
-                {null}
-              </>
-            </Protected>
-          }
-        />
         <Route path="/app/*" element={<Protected>{me && me.role === 'teacher' ? <TeacherArea /> : <AdminArea />}</Protected>} />
         <Route path="*" element={<NotFound />} />
       </Routes>
