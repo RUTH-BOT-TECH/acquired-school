@@ -23,14 +23,16 @@ async function getDefaultBands() {
 
 /** Subjects registered for a class — optionally for one department:
  *  cores (department_id NULL) always apply, plus the department's own subjects.
- *  With no departmentId, every mapped subject of the class is returned. */
+ *  With no departmentId, every mapped subject of the class is returned.
+ *  Ordered by the class's own subject order (class_subjects.ord). */
 async function subjectsForClass(classId, departmentId) {
   return many(
-    `SELECT s.id, s.name, s.code
+    `SELECT s.id, s.name, s.code, MIN(COALESCE(cs.ord, s.ord)) AS sort_ord
        FROM app.class_subjects cs JOIN app.subjects s ON s.id = cs.subject_id
       WHERE cs.class_id = $1
         AND ($2::int IS NULL OR cs.department_id IS NULL OR cs.department_id = $2)
-      ORDER BY s.ord, s.name`,
+      GROUP BY s.id, s.name, s.code
+      ORDER BY sort_ord, s.name`,
     [classId, departmentId ?? null]
   );
 }

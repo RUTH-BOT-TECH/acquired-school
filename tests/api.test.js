@@ -431,9 +431,22 @@ test('departments: report cards and score sheets follow the student department',
     const names = sheet.body.rows.map((r) => r.full_name);
     assert.ok(names.includes('ZZTEST DeptSci'), 'science student must be on the science sheet');
     assert.ok(!names.includes('ZZTEST DeptNone'), 'non-science student must not be on the science sheet');
+
+    // a subject can serve several departments (like Economics in all three)
+    await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subA.id, enabled: true, department_id: arts.id });
+    const artsStu = await c('POST', '/api/admin/students', { full_name: 'ZZTEST DeptArts', class_id: cls.id, arm_id: arm.id, department_id: arts.id, is_demo: true });
+    assert.strictEqual(artsStu.status, 201, JSON.stringify(artsStu.body));
+    createdStudents.push(artsStu.body.id);
+    const cardArts = await c('GET', `/api/results/report-card/${artsStu.body.id}?term_id=${term.id}`);
+    assert.ok(cardArts.body.card.subjects.some((s) => s.subject_id === subA.id), 'shared subject must show for the arts student too');
+    const sheet2 = await t('GET', `/api/teacher/score-sheet?class_id=${cls.id}&arm_id=${arm.id}&term_id=${term.id}&subject_id=${subA.id}`);
+    const names2 = sheet2.body.rows.map((r) => r.full_name);
+    assert.ok(names2.includes('ZZTEST DeptSci') && names2.includes('ZZTEST DeptArts'), 'both departments must be on the shared sheet');
+    assert.ok(!names2.includes('ZZTEST DeptNone'), 'unassigned student still off the department sheet');
   } finally {
     // clean up the scratch mappings (students are cleaned in after())
     await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subA.id, enabled: false, department_id: science.id });
+    await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subA.id, enabled: false, department_id: arts.id });
     await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subB.id, enabled: false, department_id: arts.id });
   }
 });
