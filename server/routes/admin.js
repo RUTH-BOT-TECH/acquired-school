@@ -77,6 +77,7 @@ const STUDENT_COLS = `st.id, st.admission_no, st.full_name, st.dob, st.gender,
   st.guardian_name, st.guardian_phone, st.guardian_email, st.address, st.status,
   st.is_demo, (st.photo IS NOT NULL) AS has_photo,
   st.class_id, c.name AS class_name, st.arm_id, a.name AS arm_name,
+  st.department_id,
   st.created_at, st.updated_at`;
 
 router.get('/students', async (req, res) => {
@@ -150,6 +151,13 @@ router.post('/students', async (req, res) => {
     const photo = b.photo ? parsePhoto(b.photo) : null;
     if (photo && photo.error) return res.status(400).json({ ok: false, error: photo.error });
 
+    let deptId = null;
+    if (b.department_id) {
+      deptId = parseInt(b.department_id, 10);
+      const dept = await one('SELECT 1 FROM app.departments WHERE id = $1', [deptId]);
+      if (!dept) return res.status(400).json({ ok: false, error: 'Unknown department' });
+    }
+
     const out = await tx(async (client) => {
       const admissionNo = String(b.admission_no || '').trim() || (await admissionSeq(client));
       const dup = await client.query('SELECT 1 FROM app.students WHERE admission_no = $1', [admissionNo]);
@@ -157,15 +165,15 @@ router.post('/students', async (req, res) => {
       const r = await client.query(
         `INSERT INTO app.students
            (admission_no, full_name, dob, gender, class_id, arm_id, guardian_name, guardian_phone,
-            guardian_email, address, status, photo, photo_mime, is_demo)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+            guardian_email, address, status, photo, photo_mime, is_demo, department_id)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)
          RETURNING id, admission_no`,
         [
           admissionNo, fullName, b.dob || null, b.gender || null, classId, armId,
           b.guardian_name || null, b.guardian_phone || null, b.guardian_email || null,
           b.address || null, b.status || 'active',
           photo && photo.buf ? photo.buf : null, photo && photo.buf ? photo.mime : null,
-          Boolean(b.is_demo),
+          Boolean(b.is_demo), deptId,
         ]
       );
       // enrolment record for the current session
@@ -212,6 +220,15 @@ router.put('/students/:id', async (req, res) => {
     }
     if (b.dob !== undefined) set('dob', b.dob || null);
     if (b.gender !== undefined) set('gender', b.gender || null);
+    if (b.department_id !== undefined) {
+      if (b.department_id) {
+        const dept = await one('SELECT 1 FROM app.departments WHERE id = $1', [parseInt(b.department_id, 10)]);
+        if (!dept) return res.status(400).json({ ok: false, error: 'Unknown department' });
+        set('department_id', parseInt(b.department_id, 10));
+      } else {
+        set('department_id', null);
+      }
+    }
     if (b.class_id !== undefined || b.arm_id !== undefined) {
       const classId = parseInt(b.class_id ?? existing.class_id, 10);
       const armId = parseInt(b.arm_id ?? existing.arm_id, 10);

@@ -6,13 +6,14 @@ import { Plus } from 'lucide-react';
 
 export default function Structure() {
   const [lookup, setLookup] = useState<any>(null);
-  const [pairs, setPairs] = useState<{ class_id: number; subject_id: number }[]>([]);
+  const [pairs, setPairs] = useState<{ class_id: number; subject_id: number; department_id?: number | null }[]>([]);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [showClass, setShowClass] = useState(false);
   const [showSubject, setShowSubject] = useState(false);
   const [classId, setClassId] = useState('');
   const [armName, setArmName] = useState('');
+  const [deptId, setDeptId] = useState(0); // 0 = subjects for everyone (core)
 
   const load = () => {
     Promise.all([api('/structure/lookup'), api('/structure/class-subjects')])
@@ -24,13 +25,16 @@ export default function Structure() {
   if (err) return <Alert>{err}</Alert>;
   if (!lookup) return <Spinner />;
 
-  const has = (cid: number, sid: number) => pairs.some((p) => p.class_id === cid && p.subject_id === sid);
+  const has = (cid: number, sid: number) => pairs.some((p) =>
+    p.class_id === cid && p.subject_id === sid && (deptId ? p.department_id === deptId : !p.department_id));
   const current = lookup.sessions.find((s: any) => s.is_current);
 
   const toggle = async (class_id: number, subject_id: number) => {
     const enabled = !has(class_id, subject_id);
-    await api('/structure/class-subjects/toggle', { body: { class_id, subject_id, enabled } });
-    setPairs((ps) => enabled ? [...ps, { class_id, subject_id }] : ps.filter((p) => !(p.class_id === class_id && p.subject_id === subject_id)));
+    await api('/structure/class-subjects/toggle', { body: { class_id, subject_id, enabled, department_id: deptId || undefined } });
+    setPairs((ps) => enabled
+      ? [...ps, { class_id, subject_id, department_id: deptId || null }]
+      : ps.filter((p) => !(p.class_id === class_id && p.subject_id === subject_id && (deptId ? p.department_id === deptId : !p.department_id))));
   };
 
   const addArm = async () => {
@@ -80,7 +84,15 @@ export default function Structure() {
       <Card>
         <div className="flex items-center justify-between border-b border-line px-4 py-3">
           <h2 className="text-sm font-bold text-text">Subject mapping</h2>
-          <span className="text-xs text-muted">{lookup.subjects.length} subjects · tick to offer at a class level</span>
+          <span className="text-xs text-muted">{lookup.subjects.length} subjects · tick what each group is taught</span>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3">
+          <span className="text-xs font-semibold text-muted">These subjects are for:</span>
+          <button type="button" onClick={() => setDeptId(0)} className={`rounded-full px-3 py-1.5 text-[11px] font-semibold ${deptId === 0 ? 'bg-brand text-white' : 'border border-line text-muted'}`}>Everyone (core subjects)</button>
+          {(lookup.departments || []).map((d: any) => (
+            <button key={d.id} type="button" onClick={() => setDeptId(d.id)} className={`rounded-full px-3 py-1.5 text-[11px] font-semibold ${deptId === d.id ? 'bg-brand text-white' : 'border border-line text-muted'}`}>{d.name} department</button>
+          ))}
+          <span className="text-[11px] text-muted">Core subjects show on every report card; a department's extra subjects only on that department's students (SS).</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-sm">

@@ -108,13 +108,19 @@ router.get('/score-sheet', async (req, res) => {
     const approval = await one('SELECT status FROM app.result_approvals WHERE term_id = $1 AND student_id IN (SELECT id FROM app.students WHERE class_id = $2 AND arm_id = $3) LIMIT 1', [termId, classId, armId]);
     const locked = approval && ['approved', 'published'].includes(approval.status);
 
+    // department-scoped subject (SS Science/Arts/Commercial): only that
+    // department's students sit it — but anyone who already has scores stays
+    const deptRow = await one('SELECT department_id FROM app.class_subjects WHERE class_id = $1 AND subject_id = $2', [classId, subjectId]);
+    const deptId = deptRow ? deptRow.department_id : null;
     const students = await many(
       `SELECT st.id, st.admission_no, st.full_name, (st.photo IS NOT NULL) AS has_photo
          FROM app.students st
         WHERE st.class_id = $1 AND st.arm_id = $2
           AND (st.status = 'active' OR EXISTS (SELECT 1 FROM app.scores sc WHERE sc.student_id = st.id AND sc.term_id = $3 AND sc.subject_id = $4))
+          AND ($5::int IS NULL OR st.department_id = $5
+               OR EXISTS (SELECT 1 FROM app.scores sc2 WHERE sc2.student_id = st.id AND sc2.term_id = $3 AND sc2.subject_id = $4))
         ORDER BY st.full_name`,
-      [classId, armId, termId, subjectId]
+      [classId, armId, termId, subjectId, deptId]
     );
     const scores = await many(
       `SELECT student_id, ca1, ca2, exam, submitted, updated_at FROM app.scores

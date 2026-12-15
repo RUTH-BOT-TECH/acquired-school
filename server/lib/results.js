@@ -21,14 +21,17 @@ async function getDefaultBands() {
   );
 }
 
-/** Subjects registered for a class. */
-async function subjectsForClass(classId) {
+/** Subjects registered for a class — optionally for one department:
+ *  cores (department_id NULL) always apply, plus the department's own subjects.
+ *  With no departmentId, every mapped subject of the class is returned. */
+async function subjectsForClass(classId, departmentId) {
   return many(
     `SELECT s.id, s.name, s.code
        FROM app.class_subjects cs JOIN app.subjects s ON s.id = cs.subject_id
       WHERE cs.class_id = $1
+        AND ($2::int IS NULL OR cs.department_id IS NULL OR cs.department_id = $2)
       ORDER BY s.ord, s.name`,
-    [classId]
+    [classId, departmentId ?? null]
   );
 }
 
@@ -111,6 +114,7 @@ async function buildReportCard(studentId, termId) {
   const student = await one(
     `SELECT st.id, st.admission_no, st.full_name, st.dob, st.gender,
             st.guardian_name, st.guardian_phone, st.status, st.is_demo,
+            st.department_id,
             st.photo IS NOT NULL AS has_photo,
             c.id AS class_id, c.name AS class_name, c.section,
             a.id AS arm_id, a.name AS arm_name,
@@ -130,6 +134,10 @@ async function buildReportCard(studentId, termId) {
   const { subjects, ranking, subjectAverages } = await classRanking(
     student.class_id, student.arm_id, termId, bands
   );
+  // SS departments: the card shows the student's own subjects (cores + theirs)
+  const cardSubjects = student.department_id
+    ? await subjectsForClass(student.class_id, student.department_id)
+    : subjects;
 
   const scores = await many(
     `SELECT subject_id, ca1, ca2, exam, submitted FROM app.scores
@@ -138,7 +146,7 @@ async function buildReportCard(studentId, termId) {
   );
   const bySubject = new Map(scores.map((s) => [s.subject_id, s]));
 
-  const subjectRows = subjects.map((sub) => {
+  const subjectRows = cardSubjects.map((sub) => {
     const sc = bySubject.get(sub.id) || {};
     const total = totalScore(sc.ca1, sc.ca2, sc.exam);
     const g = gradeFor(total, bands);

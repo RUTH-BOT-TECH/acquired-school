@@ -40,6 +40,7 @@ async function shrinkPhoto(file: File): Promise<string> {
 export default function Students() {
   const [classes, setClasses] = useState<Cls[]>([]);
   const [arms, setArms] = useState<Arm[]>([]);
+  const [departments, setDepartments] = useState<any[]>([]);
   const [rows, setRows] = useState<Student[]>([]);
   const [total, setTotal] = useState(0);
   const [page, setPage] = useState(1);
@@ -52,7 +53,7 @@ export default function Students() {
   const [showImport, setShowImport] = useState(false);
 
   useEffect(() => {
-    api('/structure/lookup').then((r) => { setClasses(r.classes); setArms(r.arms); }).catch(() => {});
+    api('/structure/lookup').then((r) => { setClasses(r.classes); setArms(r.arms); setDepartments(r.departments || []); }).catch(() => {});
   }, []);
 
   const load = () => {
@@ -164,15 +165,15 @@ export default function Students() {
         )}
       </Card>
 
-      {showForm && <RegisterModal classes={classes} arms={arms} onClose={() => setShowForm(false)} onDone={() => { setShowForm(false); load(); }} />}
+      {showForm && <RegisterModal classes={classes} arms={arms} departments={departments} onClose={() => setShowForm(false)} onDone={() => { setShowForm(false); load(); }} />}
       {showImport && <ImportModal classes={classes} arms={arms} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); load(); }} />}
     </>
   );
 }
 
-function RegisterModal({ classes, arms, onClose, onDone }: { classes: Cls[]; arms: Arm[]; onClose: () => void; onDone: () => void }) {
+function RegisterModal({ classes, arms, departments, onClose, onDone }: { classes: Cls[]; arms: Arm[]; departments: any[]; onClose: () => void; onDone: () => void }) {
   const [form, setForm] = useState({
-    full_name: '', admission_no: '', dob: '', gender: '', class_id: '', arm_id: '',
+    full_name: '', admission_no: '', dob: '', gender: '', class_id: '', arm_id: '', department_id: '',
     guardian_name: '', guardian_phone: '', guardian_email: '', address: '', status: 'active',
   });
   const [photo, setPhoto] = useState<string | null>(null);
@@ -194,7 +195,7 @@ function RegisterModal({ classes, arms, onClose, onDone }: { classes: Cls[]; arm
     if (!form.class_id || !form.arm_id) return setErr('Choose a class and arm');
     setBusy(true);
     try {
-      await api('/admin/students', { body: { ...form, class_id: Number(form.class_id), arm_id: Number(form.arm_id), photo: photo || undefined } });
+      await api('/admin/students', { body: { ...form, class_id: Number(form.class_id), arm_id: Number(form.arm_id), department_id: form.department_id ? Number(form.department_id) : null, photo: photo || undefined } });
       onDone();
     } catch (er) { setErr(er instanceof ApiError ? er.message : 'Could not register'); } finally { setBusy(false); }
   };
@@ -223,6 +224,12 @@ function RegisterModal({ classes, arms, onClose, onDone }: { classes: Cls[]; arm
           <Field label="Gender">
             <select value={form.gender} onChange={(e) => set('gender', e.target.value)} className={INPUT}>
               <option value="">Select…</option><option value="male">Male</option><option value="female">Female</option>
+            </select>
+          </Field>
+          <Field label="Department (SS)">
+            <select value={form.department_id} onChange={(e) => set('department_id', e.target.value)} className={INPUT}>
+              <option value="">None (JSS / primary)</option>
+              {departments.map((d: any) => <option key={d.id} value={d.id}>{d.name}</option>)}
             </select>
           </Field>
           <Field label="Status">

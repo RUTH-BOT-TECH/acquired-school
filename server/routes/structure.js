@@ -15,7 +15,7 @@ const router = express.Router();
 
 router.get('/lookup', requireAuth, async (req, res) => {
   try {
-    const [classes, arms, subjects, sessions, terms, bands, ratingItems, settings] = await Promise.all([
+    const [classes, arms, subjects, sessions, terms, bands, ratingItems, settings, departments] = await Promise.all([
       many('SELECT id, name, section, ord FROM app.classes ORDER BY ord'),
       many('SELECT id, class_id, name FROM app.arms ORDER BY class_id, name'),
       many('SELECT id, name, code, ord FROM app.subjects ORDER BY ord, name'),
@@ -27,12 +27,13 @@ router.get('/lookup', requireAuth, async (req, res) => {
              ORDER BY b.min_mark DESC`),
       many('SELECT id, domain, item, ord FROM app.rating_items ORDER BY domain, ord'),
       many('SELECT key, value FROM app.settings'),
+      many('SELECT id, name, ord FROM app.departments ORDER BY ord'),
     ]);
     const settingsMap = {};
     for (const r of settings) settingsMap[r.key] = r.value;
     res.json({
       ok: true, classes, arms, subjects, sessions, terms, bands,
-      rating_items: ratingItems, settings: settingsMap,
+      rating_items: ratingItems, settings: settingsMap, departments,
     });
   } catch (err) {
     console.error('lookup:', err.message);
@@ -43,7 +44,7 @@ router.get('/lookup', requireAuth, async (req, res) => {
 router.get('/class-subjects', requireAuth, async (req, res) => {
   try {
     const rows = await many(
-      `SELECT cs.class_id, cs.subject_id FROM app.class_subjects cs`
+      `SELECT cs.class_id, cs.subject_id, cs.department_id FROM app.class_subjects cs`
     );
     res.json({ ok: true, pairs: rows });
   } catch (err) {
@@ -172,12 +173,24 @@ router.put('/subjects/:id', requireAuth, requireRole('super_admin'), async (req,
 router.post('/class-subjects/toggle', requireAuth, requireRole('super_admin'), async (req, res) => {
   try {
     const { class_id, subject_id, enabled } = req.body || {};
-    if (enabled) {
-      await q('INSERT INTO app.class_subjects (class_id, subject_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [class_id, subject_id]);
-    } else {
-      await q('DELETE FROM app.class_subjects WHERE class_id = $1 AND subject_id = $2', [class_id, subject_id]);
+    const deptId = req.body.department_id ? parseInt(req.body.department_id, 10) : null;
+    if (deptId) {
+      const dept = await one('SELECT 1 FROM app.departments WHERE id = $1', [deptId]);
+      if (!dept) return res.status(400).json({ ok: false, error: 'Unknown department' });
     }
-    audit(req, 'class_subject_toggle', 'class_subject', `${class_id}:${subject_id}`, { enabled });
+    if (enabled) {
+      await q(
+        `INSERT INTO app.class_subjects (class_id, subject_id, department_id) VALUES ($1,$2,$3)
+         ON CONFLICT (class_id, subject_id, COALESCE(department_id, 0)) DO NOTHING`,
+        [class_id, subject_id, deptId]
+      );
+    } else {
+      await q(
+        'DELETE FROM app.class_subjects WHERE class_id = $1 AND subject_id = $2 AND department_id IS NOT DISTINCT FROM $3',
+        [class_id, subject_id, deptId]
+      );
+    }
+    audit(req, 'class_subject_toggle', 'class_subject', `${class_id}:${subject_id}:${deptId || 'core'}`, { enabled });
     res.json({ ok: true });
   } catch (err) {
     console.error('class subject toggle:', err.message);

@@ -382,6 +382,62 @@ test('teacher: any subject can be chosen from the dropdown; saving claims it', a
   await q('DELETE FROM app.students WHERE id = $1', [stu.body.id]);
 });
 
+/* ----------------------------------------------------------- departments */
+
+test('departments: report cards and score sheets follow the student department', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const lookup = await c('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+  const science = lookup.body.departments.find((d) => d.name === 'Science');
+  const arts = lookup.body.departments.find((d) => d.name === 'Arts');
+  assert.ok(science && arts, 'departments missing from lookup');
+  const { cls, arm } = armOf(lookup.body, 'Basic 1');
+  // two subjects the class does not already offer as core, so their presence
+  // on a card can only come from the department mapping
+  const pairsNow = await c('GET', '/api/structure/class-subjects');
+  const coreMapped = new Set(pairsNow.body.pairs.filter((p) => p.class_id === cls.id && !p.department_id).map((p) => p.subject_id));
+  const free = lookup.body.subjects.filter((s) => !coreMapped.has(s.id));
+  assert.ok(free.length >= 2, 'need two unmapped subjects for this test');
+  const subA = free[0];
+  const subB = free[1];
+
+  try {
+    // map one subject to Science-only and another to Arts-only
+    await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subA.id, enabled: true, department_id: science.id });
+    await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subB.id, enabled: true, department_id: arts.id });
+
+    const sciStu = await c('POST', '/api/admin/students', { full_name: 'ZZTEST DeptSci', class_id: cls.id, arm_id: arm.id, department_id: science.id, is_demo: true });
+    assert.strictEqual(sciStu.status, 201, JSON.stringify(sciStu.body));
+    createdStudents.push(sciStu.body.id);
+    const plainStu = await c('POST', '/api/admin/students', { full_name: 'ZZTEST DeptNone', class_id: cls.id, arm_id: arm.id, is_demo: true });
+    assert.strictEqual(plainStu.status, 201, JSON.stringify(plainStu.body));
+    createdStudents.push(plainStu.body.id);
+
+    // the science student's card shows the science subject and not the arts one
+    const cardSci = await c('GET', `/api/results/report-card/${sciStu.body.id}?term_id=${term.id}`);
+    assert.ok(cardSci.body.card.subjects.some((s) => s.subject_id === subA.id), 'science subject missing from the science student card');
+    assert.ok(!cardSci.body.card.subjects.some((s) => s.subject_id === subB.id), 'arts subject must not show on the science student card');
+
+    // an unassigned student still sees everything (until the admin sets a department)
+    const cardPlain = await c('GET', `/api/results/report-card/${plainStu.body.id}?term_id=${term.id}`);
+    assert.ok(cardPlain.body.card.subjects.some((s) => s.subject_id === subA.id));
+    assert.ok(cardPlain.body.card.subjects.some((s) => s.subject_id === subB.id));
+
+    // the score sheet of a department subject lists only that department's students
+    const t = client();
+    await t('POST', '/api/auth/login', { username: 't.bello', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
+    const sheet = await t('GET', `/api/teacher/score-sheet?class_id=${cls.id}&arm_id=${arm.id}&term_id=${term.id}&subject_id=${subA.id}`);
+    const names = sheet.body.rows.map((r) => r.full_name);
+    assert.ok(names.includes('ZZTEST DeptSci'), 'science student must be on the science sheet');
+    assert.ok(!names.includes('ZZTEST DeptNone'), 'non-science student must not be on the science sheet');
+  } finally {
+    // clean up the scratch mappings (students are cleaned in after())
+    await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subA.id, enabled: false, department_id: science.id });
+    await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subB.id, enabled: false, department_id: arts.id });
+  }
+});
+
 /* ------------------------------------------------------------------ results */
 
 test('results: broadsheet has totals, averages and positions; report card is complete', async () => {

@@ -8,6 +8,7 @@ import { ArrowLeft, ImagePlus, Trash2, Pencil } from 'lucide-react';
 interface Student {
   id: number; admission_no: string; full_name: string; dob?: string; gender?: string;
   class_id: number; class_name: string; arm_id: number; arm_name: string;
+  department_id?: number | null;
   guardian_name?: string; guardian_phone?: string; guardian_email?: string; address?: string;
   status: string; has_photo: boolean; is_demo: boolean; created_at: string;
 }
@@ -33,6 +34,7 @@ export default function StudentProfile() {
   const [st, setSt] = useState<Student | null>(null);
   const [classes, setClasses] = useState<{ id: number; name: string }[]>([]);
   const [arms, setArms] = useState<{ id: number; class_id: number; name: string }[]>([]);
+  const [departments, setDepartments] = useState<{ id: number; name: string }[]>([]);
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [editing, setEditing] = useState(false);
@@ -42,7 +44,7 @@ export default function StudentProfile() {
   const load = () => api(`/admin/students/${id}`).then((r) => setSt(r.student)).catch((e) => setErr(e.message));
   useEffect(() => {
     load();
-    api('/structure/lookup').then((r) => { setClasses(r.classes); setArms(r.arms); });
+    api('/structure/lookup').then((r) => { setClasses(r.classes); setArms(r.arms); setDepartments(r.departments || []); });
   }, [id]);
 
   const uploadPhoto = async (f: File | undefined) => {
@@ -98,6 +100,7 @@ export default function StudentProfile() {
           <dl className="mt-3 grid grid-cols-1 gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
             {[
               ['Admission number', st.admission_no], ['Class', arms.filter((a) => a.class_id === st.class_id).length > 1 ? `${st.class_name} · Arm ${st.arm_name}` : st.class_name],
+              ['Department', st.department_id ? (departments.find((d) => d.id === st.department_id)?.name || '—') : '—'],
               ['Date of birth', st.dob ? fmtDate(st.dob) : '—'], ['Gender', st.gender ? st.gender[0].toUpperCase() + st.gender.slice(1) : '—'],
               ['Guardian', st.guardian_name || '—'], ['Guardian phone', st.guardian_phone || '—'],
               ['Guardian email', st.guardian_email || '—'], ['Address', st.address || '—'],
@@ -114,19 +117,19 @@ export default function StudentProfile() {
 
       {editing && (
         <Modal title="Edit student record" onClose={() => setEditing(false)}>
-          <EditForm st={st} classes={classes} arms={arms} onClose={() => setEditing(false)} onDone={() => { setEditing(false); setMsg('Record saved'); load(); }} />
+          <EditForm st={st} classes={classes} arms={arms} departments={departments} onClose={() => setEditing(false)} onDone={() => { setEditing(false); setMsg('Record saved'); load(); }} />
         </Modal>
       )}
     </>
   );
 }
 
-function EditForm({ st, classes, arms, onClose, onDone }: {
-  st: Student; classes: { id: number; name: string }[]; arms: { id: number; class_id: number; name: string }[]; onClose: () => void; onDone: () => void;
+function EditForm({ st, classes, arms, departments, onClose, onDone }: {
+  st: Student; classes: { id: number; name: string }[]; arms: { id: number; class_id: number; name: string }[]; departments: { id: number; name: string }[]; onClose: () => void; onDone: () => void;
 }) {
   const [f, setF] = useState({
     full_name: st.full_name, admission_no: st.admission_no, dob: st.dob?.slice(0, 10) || '', gender: st.gender || '',
-    class_id: String(st.class_id), arm_id: String(st.arm_id),
+    class_id: String(st.class_id), arm_id: String(st.arm_id), department_id: st.department_id ? String(st.department_id) : '',
     guardian_name: st.guardian_name || '', guardian_phone: st.guardian_phone || '',
     guardian_email: st.guardian_email || '', address: st.address || '', status: st.status,
   });
@@ -137,7 +140,7 @@ function EditForm({ st, classes, arms, onClose, onDone }: {
   const save = async (e: React.FormEvent) => {
     e.preventDefault(); setErr(''); setBusy(true);
     try {
-      await api(`/admin/students/${st.id}`, { method: 'PUT', body: { ...f, class_id: Number(f.class_id), arm_id: Number(f.arm_id) } });
+      await api(`/admin/students/${st.id}`, { method: 'PUT', body: { ...f, class_id: Number(f.class_id), arm_id: Number(f.arm_id), department_id: f.department_id ? Number(f.department_id) : null } });
       onDone();
     } catch (er) { setErr(er instanceof ApiError ? er.message : 'Could not save'); } finally { setBusy(false); }
   };
@@ -151,6 +154,12 @@ function EditForm({ st, classes, arms, onClose, onDone }: {
         <Field label="Date of birth"><input type="date" value={f.dob} onChange={(e) => set('dob', e.target.value)} className={INPUT} /></Field>
         <Field label="Gender"><select value={f.gender} onChange={(e) => set('gender', e.target.value)} className={INPUT}><option value="">Select…</option><option value="male">Male</option><option value="female">Female</option></select></Field>
       </div>
+      <Field label="Department (SS)">
+        <select value={f.department_id} onChange={(e) => set('department_id', e.target.value)} className={INPUT}>
+          <option value="">None (JSS / primary)</option>
+          {departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+        </select>
+      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Class"><select value={f.class_id} onChange={(e) => { const v = e.target.value; set('class_id', v); const opts = arms.filter((a) => a.class_id === Number(v)); set('arm_id', opts.length === 1 ? String(opts[0].id) : ''); }} className={INPUT}>{classes.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
         {armOptions.length !== 1 && <Field label="Arm"><select value={f.arm_id} onChange={(e) => set('arm_id', e.target.value)} className={INPUT}>{armOptions.map((a) => <option key={a.id} value={a.id}>Arm {a.name}</option>)}</select></Field>}
