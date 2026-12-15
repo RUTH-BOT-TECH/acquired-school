@@ -414,9 +414,9 @@ router.post('/students/import', async (req, res) => {
 router.get('/teachers', async (req, res) => {
   try {
     const rows = await many(
-      `SELECT u.id, u.username, u.full_name, u.email, u.phone, u.staff_no, u.active, u.last_login_at, u.created_at,
+      `SELECT u.id, u.username, u.full_name, u.role, u.email, u.phone, u.staff_no, u.active, u.last_login_at, u.created_at,
               (SELECT count(*)::int FROM app.teacher_assignments ta WHERE ta.teacher_id = u.id) AS assignments
-         FROM app.users u WHERE u.role = 'teacher' ORDER BY u.full_name`
+         FROM app.users u WHERE u.role IN ('teacher','principal') ORDER BY u.full_name`
     );
     res.json({ ok: true, teachers: rows });
   } catch (err) {
@@ -436,11 +436,14 @@ router.post('/teachers', async (req, res) => {
     if (password.length < 8) return res.status(400).json({ ok: false, error: 'Password must be at least 8 characters' });
     const exists = await one('SELECT 1 FROM app.users WHERE lower(username) = lower($1)', [username]);
     if (exists) return res.status(409).json({ ok: false, error: 'That username is taken' });
+    /* Admin can create teachers AND a principal from the same form — but
+     * never another super_admin: that role stays with the one owner account. */
+    const role = b.role === 'principal' ? 'principal' : 'teacher';
     const hash = await hashPassword(password);
     const row = await one(
       `INSERT INTO app.users (role, username, full_name, email, phone, staff_no, password_hash, must_change_password)
-       VALUES ('teacher', $1, $2, $3, $4, $5, $6, TRUE) RETURNING id`,
-      [username, fullName, b.email || null, b.phone || null, b.staff_no || null, hash]
+       VALUES ($7, $1, $2, $3, $4, $5, $6, TRUE) RETURNING id`,
+      [username, fullName, b.email || null, b.phone || null, b.staff_no || null, hash, role]
     );
     audit(req, 'teacher_create', 'user', row.id, { username });
     res.status(201).json({ ok: true, id: row.id, username, initial_password: b.password ? undefined : password });

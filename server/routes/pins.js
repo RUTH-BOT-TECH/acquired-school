@@ -17,13 +17,37 @@ function hashPin(pin) {
   return crypto.createHash('sha256').update(`aec-pin:${pin}`).digest('hex');
 }
 
-function makePin() {
-  // 12 characters, unambiguous alphabet (no 0/O/1/I/L)
-  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
-  let out = '';
-  const bytes = crypto.randomBytes(12);
-  for (let i = 0; i < 12; i += 1) out += alphabet[bytes[i] % alphabet.length];
-  return `${out.slice(0, 4)}-${out.slice(4, 8)}-${out.slice(8, 12)}`;
+/**
+ * Simple, memorable result PIN: the student's first name in capitals plus two
+ * digits — CHUKWUMA47, ADA08. The user asked for PINs a child and a parent
+ * can actually read off the paper slip; the old XXXX-XXXX-XXXX codes were
+ * 14 characters nobody could copy correctly. Uniqueness is enforced against
+ * the database (the number retries on collision), and the stored value is
+ * still only the hash — the readable form is shown once, at generation.
+ */
+function nameBase(fullName, studentId) {
+  const letters = String(fullName || '').toUpperCase().replace(/[^A-Z]/g, '');
+  return letters.slice(0, 8) || `S${studentId}`;
+}
+
+async function makePin(client, st, taken) {
+  const base = nameBase(st.full_name, st.id);
+  const suffixes = [];
+  // two digits 10-99 in random order, then three-digit fallback
+  const bytes = crypto.randomBytes(90);
+  for (let i = 0; i < 90; i += 1) suffixes.push(10 + (bytes[i] % 90));
+  for (const num of suffixes) {
+    const pin = `${base}${num}`;
+    const h = hashPin(pin);
+    if (taken.has(h)) continue;
+    const exists = await client.query('SELECT 1 FROM app.result_pins WHERE pin_hash = $1', [h]);
+    if (exists.rowCount) continue;
+    taken.add(h);
+    return pin;
+  }
+  const pin = `${base}${100 + (crypto.randomBytes(1)[0] % 900)}`;
+  taken.add(hashPin(pin));
+  return pin;
 }
 
 router.get('/', async (req, res) => {
@@ -68,9 +92,10 @@ router.post('/generate', async (req, res) => {
 
     const term = termId ? await one('SELECT id, session_id FROM app.terms WHERE id = $1', [termId]) : null;
     const issued = [];
+    const taken = new Set();
     await tx(async (client) => {
       for (const st of targets) {
-        const pin = makePin();
+        const pin = await makePin(client, st, taken);
         await client.query(
           `INSERT INTO app.result_pins (pin_hash, student_id, session_id, term_id, batch, created_by)
            VALUES ($1,$2,$3,$4,$5,$6)`,

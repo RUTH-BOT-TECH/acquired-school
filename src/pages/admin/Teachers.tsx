@@ -4,7 +4,7 @@ import { PageHead, Card, Spinner, Alert, Empty } from './AdminLayout';
 import { Modal, Field, INPUT } from './Students';
 import { UserPlus, KeyRound, Plus, X, ShieldCheck, Copy, Check, Trash2 } from 'lucide-react';
 
-interface Teacher { id: number; username: string; full_name: string; email?: string; phone?: string; staff_no?: string; active: boolean; last_login_at?: string; assignments: number }
+interface Teacher { id: number; username: string; full_name: string; role: string; email?: string; phone?: string; staff_no?: string; active: boolean; last_login_at?: string; assignments: number }
 interface FormTeacher { session_id: number; class_id: number; class_name: string; arm_id: number; arm_name: string; teacher_id: number; teacher_name: string }
 interface Assignment { id: number; teacher_id: number; teacher_name: string; subject_id: number; subject_name: string; class_id: number; class_name: string; arm_id?: number | null; arm_name?: string | null; session_id: number }
 
@@ -54,7 +54,7 @@ export default function Teachers() {
               <Card key={t.id} className="p-4">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
-                    <p className="font-bold text-text">{t.full_name}{!t.active && <span className="ml-2 rounded-full bg-bg px-2 py-0.5 text-[10px] font-semibold text-muted">INACTIVE</span>}</p>
+                    <p className="font-bold text-text">{t.full_name}{t.role === 'principal' && <span className="ml-2 rounded-full bg-brand/10 px-2 py-0.5 text-[10px] font-semibold text-brand">PRINCIPAL</span>}{!t.active && <span className="ml-2 rounded-full bg-bg px-2 py-0.5 text-[10px] font-semibold text-muted">INACTIVE</span>}</p>
                     <p className="text-xs text-muted">@{t.username} · {t.staff_no || 'No staff no.'} · Last login {t.last_login_at ? fmtDate(t.last_login_at) : 'never'}</p>
                   </div>
                   <div className="flex gap-2">
@@ -138,7 +138,7 @@ export default function Teachers() {
 }
 
 function NewTeacher({ onClose, onDone }: { onClose: () => void; onDone: (c: { name: string; username: string; password: string }) => void }) {
-  const [f, setF] = useState({ full_name: '', username: '', password: '', email: '', phone: '', staff_no: '' });
+  const [f, setF] = useState({ full_name: '', username: '', password: '', email: '', phone: '', staff_no: '', role: 'teacher' });
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   const set = (k: string, v: string) => setF((x) => ({ ...x, [k]: v }));
 
@@ -160,6 +160,12 @@ function NewTeacher({ onClose, onDone }: { onClose: () => void; onDone: (c: { na
         <Field label="Username *"><input value={f.username} onChange={(e) => set('username', e.target.value.toLowerCase().replace(/\s+/g, ''))} placeholder="e.g. ada.obi" className={INPUT} /></Field>
         <Field label="Staff number"><input value={f.staff_no} onChange={(e) => set('staff_no', e.target.value)} className={INPUT} /></Field>
       </div>
+      <Field label="Role">
+        <select value={f.role} onChange={(e) => set('role', e.target.value)} className={INPUT}>
+          <option value="teacher">Teacher</option>
+          <option value="principal">Principal</option>
+        </select>
+      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Email"><input value={f.email} onChange={(e) => set('email', e.target.value)} className={INPUT} /></Field>
         <Field label="Phone"><input value={f.phone} onChange={(e) => set('phone', e.target.value)} className={INPUT} /></Field>

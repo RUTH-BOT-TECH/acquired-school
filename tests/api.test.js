@@ -29,6 +29,56 @@ let base;
 const createdStudents = [];
 const createdPins = [];
 let createdTeacherId = null;
+const seededUsers = [];
+
+/**
+ * Fixture staff (admin / principal / t.okafor / t.bello). The suite used to
+ * assume these accounts existed on the database and just pinned their
+ * passwords — which breaks on a live portal with no staff (a deliberate
+ * wipe). Create any that are missing, pin the documented passwords either
+ * way, and remember the created ids so after() can remove them: a test run
+ * must never leave resurrected staff behind.
+ */
+async function ensureStaff(username, role, fullName, passwordHash, mustChange) {
+  const existing = await one('SELECT id FROM app.users WHERE username = $1', [username]);
+  if (!existing) {
+    const row = await one(
+      `INSERT INTO app.users (role, username, full_name, password_hash, must_change_password, active)
+       VALUES ($1, $2, $3, $4, $5, TRUE) RETURNING id`,
+      [role, username, fullName, passwordHash, mustChange]
+    );
+    seededUsers.push(row.id);
+  } else {
+    await q('UPDATE app.users SET password_hash = $1, active = TRUE, must_change_password = $2 WHERE username = $3', [
+      passwordHash, mustChange, username,
+    ]);
+  }
+}
+
+/**
+ * Fixture teaching assignments (whole-class) for the current session:
+ * t.okafor -> Mathematics on JSS 1 and SS 1; t.bello -> English Language on
+ * Basic 5. These die with their teachers (ON DELETE CASCADE) so the suite
+ * re-seeds them on every run.
+ */
+async function ensureAssignment(username, className, subjectName) {
+  const u = await one('SELECT id FROM app.users WHERE username = $1', [username]);
+  const cls = await one('SELECT id FROM app.classes WHERE name = $1', [className]);
+  const subj = await one('SELECT id FROM app.subjects WHERE name = $1', [subjectName]);
+  const sess = await one('SELECT id FROM app.sessions WHERE is_current ORDER BY id LIMIT 1');
+  if (!u || !cls || !subj || !sess) return;
+  const exists = await one(
+    `SELECT 1 FROM app.teacher_assignments
+      WHERE teacher_id = $1 AND subject_id = $2 AND class_id = $3 AND arm_id IS NULL AND session_id = $4`,
+    [u.id, subj.id, cls.id, sess.id]
+  );
+  if (!exists) {
+    await q(
+      'INSERT INTO app.teacher_assignments (teacher_id, subject_id, class_id, arm_id, session_id) VALUES ($1, $2, $3, NULL, $4)',
+      [u.id, subj.id, cls.id, sess.id]
+    );
+  }
+}
 
 /** Lookup returns classes and arms as flat lists; join them for tests. */
 function armOf(lookup, className) {
@@ -67,19 +117,19 @@ before(async () => {
   // clear the login-throttle counters so repeated runs (and the intentional
   // bad-password test) don't trip the 429 limiter
   await q('DELETE FROM app.login_attempts WHERE ok = FALSE');
-  // The seeded staff accounts are part of the fixtures: pin their passwords to
-  // the documented ones so the suite stays stable even after someone changes
-  // them on the live portal.
-  await q('UPDATE app.users SET password_hash = $1, active = TRUE WHERE username = $2', [
-    await hashPassword(process.env.ADMIN_PASSWORD || 'Admin#2026'), 'admin',
-  ]);
-  await q('UPDATE app.users SET password_hash = $1, active = TRUE WHERE username = $2', [
-    await hashPassword(process.env.PRINCIPAL_PASSWORD || 'Principal#2026'), 'principal',
-  ]);
+  // The suite needs fixture staff (admin / principal / t.okafor / t.bello):
+  // create any that are missing and pin all four to the documented passwords
+  // so the suite stays stable even after someone changes them on the portal.
+  const adminHash = await hashPassword(process.env.ADMIN_PASSWORD || 'Admin#2026');
+  const principalHash = await hashPassword(process.env.PRINCIPAL_PASSWORD || 'Principal#2026');
   const teacherHash = await hashPassword(process.env.TEACHER_PASSWORD || 'Teacher#2026');
-  await q('UPDATE app.users SET password_hash = $1, must_change_password = TRUE, active = TRUE WHERE username IN ($2, $3)', [
-    teacherHash, 't.okafor', 't.bello',
-  ]);
+  await ensureStaff('admin', 'super_admin', 'School Administrator', adminHash, false);
+  await ensureStaff('principal', 'principal', 'Principal', principalHash, false);
+  await ensureStaff('t.okafor', 'teacher', 'T. Okafor', teacherHash, true);
+  await ensureStaff('t.bello', 'teacher', 'T. Bello', teacherHash, true);
+  await ensureAssignment('t.okafor', 'JSS 1', 'Mathematics');
+  await ensureAssignment('t.okafor', 'SS 1', 'Mathematics');
+  await ensureAssignment('t.bello', 'Basic 5', 'English Language');
 });
 
 after(async () => {
@@ -92,6 +142,9 @@ after(async () => {
     }
     if (createdTeacherId) {
       await q('DELETE FROM app.users WHERE id = $1', [createdTeacherId]);
+    }
+    if (seededUsers.length) {
+      await q('DELETE FROM app.users WHERE id = ANY($1::int[])', [seededUsers]);
     }
   } catch (err) {
     console.warn('cleanup warning:', err.message);
@@ -554,10 +607,11 @@ test('public check: wrong PIN is refused, correct PIN returns the published card
   const gen = await admin('POST', '/api/pins/generate', { student_id: top.student_id, term_id: term.id });
   assert.strictEqual(gen.status, 201, JSON.stringify(gen.body));
   const pin = gen.body.pins[0].pin;
-  assert.match(pin, /^[A-Z2-9]{4}-[A-Z2-9]{4}-[A-Z2-9]{4}$/);
+  // simple memorable PIN: first name in capitals + two digits (CHUKWUMA47)
+  assert.match(pin, /^[A-Z]{1,8}[0-9]{2}$/);
 
   const pub = client();
-  const bad = await pub('POST', '/api/public/check', { admission_no: top.admission_no, pin: 'AAAA-BBBB-CCCC', term_id: term.id });
+  const bad = await pub('POST', '/api/public/check', { admission_no: top.admission_no, pin: 'WRONGPIN99', term_id: term.id });
   assert.notStrictEqual(bad.status, 200);
   assert.strictEqual(bad.body.ok, false);
 
