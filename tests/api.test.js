@@ -451,6 +451,37 @@ test('departments: report cards and score sheets follow the student department',
   }
 });
 
+test('teachers can set and clear a student department themselves', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const lookup = await c('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+  const sci = lookup.body.departments.find((d) => d.name === 'Science');
+  const { cls, arm } = armOf(lookup.body, 'SS 1');
+  const st = await c('POST', '/api/admin/students', { full_name: 'ZZTEST DeptSet', class_id: cls.id, arm_id: arm.id, is_demo: true });
+  assert.strictEqual(st.status, 201, JSON.stringify(st.body));
+  createdStudents.push(st.body.id);
+
+  const t = client();
+  await t('POST', '/api/auth/login', { username: 't.okafor', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
+
+  // no department yet → the card lists every mapped subject (cores + all departments)
+  const before = await t('GET', `/api/results/report-card/${st.body.id}?term_id=${term.id}`);
+  assert.ok(before.body.card.subjects.length > 11, 'unassigned student sees the full subject list');
+
+  // the teacher sets the department themselves
+  const set = await t('PUT', `/api/teacher/students/${st.body.id}/department`, { department_id: sci.id });
+  assert.strictEqual(set.status, 200, JSON.stringify(set.body));
+  const after = await t('GET', `/api/results/report-card/${st.body.id}?term_id=${term.id}`);
+  assert.strictEqual(after.body.card.subjects.length, 11, 'science student sees 5 core + 6 science subjects');
+
+  // and clears it again; a nonsense department is refused
+  const clr = await t('PUT', `/api/teacher/students/${st.body.id}/department`, { department_id: null });
+  assert.strictEqual(clr.status, 200, JSON.stringify(clr.body));
+  const bad = await t('PUT', `/api/teacher/students/${st.body.id}/department`, { department_id: 999999 });
+  assert.strictEqual(bad.status, 400);
+});
+
 /* ------------------------------------------------------------------ results */
 
 test('results: broadsheet has totals, averages and positions; report card is complete', async () => {

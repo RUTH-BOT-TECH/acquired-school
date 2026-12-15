@@ -9,7 +9,7 @@ import { type CardData } from '../../lib/card';
 import { ReportOverlay } from '../../components/ReportCardView';
 
 interface Row {
-  student_id: number; admission_no: string; full_name: string; has_photo: boolean;
+  student_id: number; admission_no: string; full_name: string; has_photo: boolean; department_id: number | null;
   ca1: number | null; ca2: number | null; exam: number | null;
   total: number | null; grade: string | null; remark: string | null; submitted: boolean;
 }
@@ -57,6 +57,23 @@ export default function ScoreEntry() {
       setReport({ ...res.card, photo_data_url: r.has_photo ? `/api/teacher/students/${r.student_id}/photo` : null });
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Failed to load the report card');
+    }
+  };
+
+  // SS classes teach per-department subjects — teachers set each student's
+  // department themselves, right here under the student's name.
+  const hasDepts = classSubjects.some((p: any) => p.class_id === Number(classId) && p.department_id != null);
+
+  const setDept = async (sid: number, value: string) => {
+    const department_id = value === '' ? null : Number(value);
+    setRows((rs) => rs.map((r) => (r.student_id === sid ? { ...r, department_id } : r)));
+    setErr(''); setMsg('');
+    try {
+      await api(`/teacher/students/${sid}/department`, { method: 'PUT', body: { department_id } });
+      setMsg('Department saved');
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Failed to save department');
+      load();
     }
   };
 
@@ -163,6 +180,19 @@ export default function ScoreEntry() {
                           <div>
                             <p className="font-semibold leading-tight text-text">{r.full_name}</p>
                             <p className="text-[11px] text-muted">{r.admission_no}</p>
+                            {hasDepts && (
+                              <select
+                                value={r.department_id ?? ''}
+                                onChange={(e) => setDept(r.student_id, e.target.value)}
+                                title="Department (SS)"
+                                className="mt-1 w-full max-w-[150px] rounded-md border border-line bg-surface px-1.5 py-1 text-[11px] text-text"
+                              >
+                                <option value="">Department — not set</option>
+                                {(lookup?.departments || []).map((d: any) => (
+                                  <option key={d.id} value={d.id}>{d.name}</option>
+                                ))}
+                              </select>
+                            )}
                           </div>
                         </div>
                       </td>

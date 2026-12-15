@@ -102,6 +102,26 @@ router.get('/students/:id/photo', async (req, res) => {
   }
 });
 
+/* Set the student's SS department (Science / Arts / Commercial) — teachers do
+   this themselves from the score sheet. null clears it. */
+router.put('/students/:id/department', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const dept = req.body && req.body.department_id !== undefined ? req.body.department_id : null;
+    if (dept !== null) {
+      if (!Number.isInteger(dept)) return res.status(400).json({ ok: false, error: 'department_id must be a number or null' });
+      const d = await one('SELECT id FROM app.departments WHERE id = $1', [dept]);
+      if (!d) return res.status(400).json({ ok: false, error: 'Unknown department' });
+    }
+    const upd = await q('UPDATE app.students SET department_id = $1 WHERE id = $2', [dept, id]);
+    if (!upd.rowCount) return res.status(404).json({ ok: false, error: 'Student not found' });
+    audit(req, 'set_department', 'student', id, { department_id: dept });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: 'Failed to save department' });
+  }
+});
+
 router.get('/score-sheet', async (req, res) => {
   try {
     const classId = parseInt(req.query.class_id, 10);
@@ -129,7 +149,7 @@ router.get('/score-sheet', async (req, res) => {
     const deptIds = deptRows.map((r) => r.department_id).filter((x) => x != null);
     const hasCore = deptRows.some((r) => r.department_id == null);
     const students = await many(
-      `SELECT st.id, st.admission_no, st.full_name, (st.photo IS NOT NULL) AS has_photo
+      `SELECT st.id, st.admission_no, st.full_name, st.department_id, (st.photo IS NOT NULL) AS has_photo
          FROM app.students st
         WHERE st.class_id = $1 AND st.arm_id = $2
           AND (st.status = 'active' OR EXISTS (SELECT 1 FROM app.scores sc WHERE sc.student_id = st.id AND sc.term_id = $3 AND sc.subject_id = $4))

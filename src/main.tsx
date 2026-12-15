@@ -6,7 +6,7 @@ import './index.css';
 
 // Build stamp — changes the bundle hash on every release so browsers never
 // keep an old cached bundle after a deploy.
-const AEC_BUILD = '2026-12-14.15';
+const AEC_BUILD = '2026-12-14.16';
 (window as unknown as { __AEC_BUILD__?: string }).__AEC_BUILD__ = AEC_BUILD;
 document.documentElement.dataset.build = AEC_BUILD;
 
