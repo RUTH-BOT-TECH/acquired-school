@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError, fmtDate } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert, Empty } from './AdminLayout';
 import { Modal, Field, INPUT } from './Students';
-import { UserPlus, KeyRound, Plus, X, ShieldCheck, Copy, Check } from 'lucide-react';
+import { UserPlus, KeyRound, Plus, X, ShieldCheck, Copy, Check, Trash2 } from 'lucide-react';
 
 interface Teacher { id: number; username: string; full_name: string; email?: string; phone?: string; staff_no?: string; active: boolean; last_login_at?: string; assignments: number }
 interface FormTeacher { session_id: number; class_id: number; class_name: string; arm_id: number; arm_name: string; teacher_id: number; teacher_name: string }
@@ -68,6 +68,10 @@ export default function Teachers() {
                       } catch (e: any) { alert(e.message); }
                     }} className="flex items-center gap-1 rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-text hover:border-brand"><KeyRound size={13} /> Reset password</button>
                     <button onClick={async () => { await api(`/admin/teachers/${t.id}`, { method: 'PUT', body: { active: !t.active } }); load(); }} className="rounded-lg border border-line px-3 py-1.5 text-xs font-semibold text-text hover:border-brand">{t.active ? 'Deactivate' : 'Reactivate'}</button>
+                    <button onClick={async () => {
+                      if (!confirm(`Delete ${t.full_name} completely?\n\nThe account will be removed for good. Marks they already entered stay on the report cards.`)) return;
+                      try { await api(`/admin/teachers/${t.id}`, { method: 'DELETE' }); load(); } catch (e: any) { alert(e.message); }
+                    }} className="flex items-center gap-1 rounded-lg border border-bad/40 px-3 py-1.5 text-xs font-semibold text-bad hover:bg-bad/5"><Trash2 size={13} /> Delete</button>
                   </div>
                 </div>
                 {formTeachers.some((f) => f.teacher_id === t.id) && (

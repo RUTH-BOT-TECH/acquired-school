@@ -23,6 +23,7 @@ import Broadsheet from './pages/Broadsheet';
 import Settings from './pages/admin/Settings';
 import ForcePassword from './pages/ForcePassword';
 import Comments from './pages/teacher/Comments';
+import StudentArea from './pages/student/StudentArea';
 
 export interface AuthState {
   me: Me | null;
@@ -97,7 +98,7 @@ export default function App() {
         <Route path="/" element={<Home />} />
         <Route path="/check" element={<CheckResult />} />
         <Route path="/login" element={<Login />} />
-        <Route path="/app/*" element={<Protected>{me && me.role === 'teacher' ? <TeacherArea /> : <AdminArea />}</Protected>} />
+        <Route path="/app/*" element={<Protected>{me && me.role === 'teacher' ? <TeacherArea /> : me && me.role === 'student' ? <StudentArea /> : <AdminArea />}</Protected>} />
         <Route path="*" element={<NotFound />} />
       </Routes>
     </AuthCtx.Provider>

@@ -38,7 +38,7 @@ router.post('/login', async (req, res) => {
       return res.status(429).json({ ok: false, error: 'Too many attempts. Try again in 15 minutes.' });
     }
     const user = await one(
-      'SELECT id, role, username, full_name, password_hash, active, must_change_password FROM app.users WHERE lower(username) = lower($1)',
+      'SELECT id, role, username, full_name, password_hash, active, must_change_password, student_id FROM app.users WHERE lower(username) = lower($1)',
       [String(username).trim()]
     );
     const okPassword = user && user.active && (await verifyPassword(String(password), user.password_hash));
@@ -54,7 +54,7 @@ router.post('/login', async (req, res) => {
       ok: true,
       user: {
         id: user.id, role: user.role, username: user.username, full_name: user.full_name,
-        must_change_password: user.must_change_password,
+        must_change_password: user.must_change_password, student_id: user.student_id,
       },
     });
   } catch (err) {
@@ -81,6 +81,7 @@ router.get('/me', requireAuth, async (req, res) => {
       id: req.user.id, role: req.user.role, username: req.user.username,
       full_name: req.user.full_name, email: req.user.email, phone: req.user.phone,
       staff_no: req.user.staff_no, must_change_password: req.user.must_change_password,
+      student_id: req.user.student_id,
     },
   });
 });

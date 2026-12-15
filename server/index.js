@@ -41,6 +41,7 @@ app.use('/api/public', require('./routes/public'));
 app.use('/api/admin', require('./routes/admin'));
 app.use('/api/structure', require('./routes/structure'));
 app.use('/api/teacher', require('./routes/teacher'));
+app.use('/api/student', require('./routes/student'));
 app.use('/api/results', require('./routes/results'));
 app.use('/api/pins', require('./routes/pins'));
 

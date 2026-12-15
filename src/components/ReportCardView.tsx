@@ -62,13 +62,14 @@ function Chevrons({ flip = false }: { flip?: boolean }) {
 }
 
 export function ReportCardView({
-  card, onBack, onDownload, pdfBusy, backLabel = 'Check another',
+  card, onBack, onDownload, pdfBusy, backLabel = 'Check another', extra,
 }: {
   card: CardData & { photo_data_url?: string | null };
   onBack: () => void;
   onDownload: () => void;
   pdfBusy: boolean;
   backLabel?: string;
+  extra?: React.ReactNode;
 }) {
   const t = card.totals;
   const bands = (card.bands && card.bands.length ? card.bands : FALLBACK_BANDS)
@@ -82,6 +83,7 @@ export function ReportCardView({
           <button onClick={onBack} className="flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline">
             <ArrowLeft size={15} /> {backLabel}
           </button>
+          {extra}
           <div className="flex gap-2">
             <button onClick={() => window.print()} className="flex items-center gap-1.5 rounded-lg border border-line px-3 py-2 text-sm font-semibold text-text hover:border-brand hover:text-brand">
               <Printer size={15} /> Print

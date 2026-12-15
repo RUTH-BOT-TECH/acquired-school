@@ -70,14 +70,14 @@ before(async () => {
   // The seeded staff accounts are part of the fixtures: pin their passwords to
   // the documented ones so the suite stays stable even after someone changes
   // them on the live portal.
-  await q('UPDATE app.users SET password_hash = $1 WHERE username = $2', [
+  await q('UPDATE app.users SET password_hash = $1, active = TRUE WHERE username = $2', [
     await hashPassword(process.env.ADMIN_PASSWORD || 'Admin#2026'), 'admin',
   ]);
-  await q('UPDATE app.users SET password_hash = $1 WHERE username = $2', [
+  await q('UPDATE app.users SET password_hash = $1, active = TRUE WHERE username = $2', [
     await hashPassword(process.env.PRINCIPAL_PASSWORD || 'Principal#2026'), 'principal',
   ]);
   const teacherHash = await hashPassword(process.env.TEACHER_PASSWORD || 'Teacher#2026');
-  await q('UPDATE app.users SET password_hash = $1, must_change_password = TRUE WHERE username IN ($2, $3)', [
+  await q('UPDATE app.users SET password_hash = $1, must_change_password = TRUE, active = TRUE WHERE username IN ($2, $3)', [
     teacherHash, 't.okafor', 't.bello',
   ]);
 });
@@ -611,4 +611,61 @@ test('grading: decimal totals take the band they reach (79.5 is a B, not blank)'
   assert.deepStrictEqual(gradeFor(80, bands), { grade: 'A', remark: 'Excellent' });
   assert.deepStrictEqual(gradeFor(0, bands), { grade: 'F', remark: 'Fail' });
   assert.deepStrictEqual(gradeFor(null, bands), { grade: null, remark: null });
+});
+
+test('student logins: admin creates them, the student signs in and sees only their own card', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const lookup = await c('GET', '/api/structure/lookup');
+  const term = currentTerm(lookup.body);
+  const { cls, arm } = armOf(lookup.body, 'JSS 1');
+
+  const st = await c('POST', '/api/admin/students', { full_name: 'ZZTEST StudentLogin', class_id: cls.id, arm_id: arm.id, is_demo: true });
+  assert.strictEqual(st.status, 201, JSON.stringify(st.body));
+  createdStudents.push(st.body.id);
+
+  const made = await c('POST', '/api/admin/students/make-logins', { student_ids: [st.body.id] });
+  assert.strictEqual(made.status, 201, JSON.stringify(made.body));
+  assert.strictEqual(made.body.created.length, 1);
+  const cred = made.body.created[0];
+  assert.strictEqual(cred.username.length > 0 && cred.password.length >= 8, true, 'credentials must be generated');
+
+  // running it again creates nothing new
+  const again = await c('POST', '/api/admin/students/make-logins', { student_ids: [st.body.id] });
+  assert.strictEqual(again.status, 201, JSON.stringify(again.body));
+  assert.strictEqual(again.body.created.length, 0);
+
+  // the student signs in with the generated password
+  const s = client();
+  const login = await s('POST', '/api/auth/login', { username: cred.username, password: cred.password });
+  assert.strictEqual(login.status, 200, JSON.stringify(login.body));
+  assert.strictEqual(login.body.user.role, 'student');
+  assert.strictEqual(login.body.user.must_change_password, true);
+  assert.strictEqual(login.body.user.student_id, st.body.id);
+
+  // forced password change at first login
+  const ch = await s('POST', '/api/auth/change-password', { current_password: cred.password, new_password: 'MyNewPass#2026' });
+  assert.strictEqual(ch.status, 200, JSON.stringify(ch.body));
+
+  // their own report card is visible
+  const card = await s('GET', `/api/student/report-card?term_id=${term.id}`);
+  assert.strictEqual(card.status, 200, JSON.stringify(card.body));
+  assert.strictEqual(card.body.card.student.full_name, 'ZZTEST StudentLogin');
+
+  // but staff areas stay locked
+  const t1 = await s('GET', '/api/teacher/score-sheet?class_id=1&arm_id=1&term_id=1&subject_id=1');
+  assert.strictEqual(t1.status, 403);
+  const t2 = await s('GET', '/api/admin/students');
+  assert.strictEqual(t2.status, 403);
+});
+
+test('the principal can delete a teacher for good', async () => {
+  const p = client();
+  await p('POST', '/api/auth/login', { username: 'principal', password: process.env.PRINCIPAL_PASSWORD || 'Principal#2026' });
+  const made = await p('POST', '/api/admin/teachers', { full_name: 'ZZTEST DeleteMe', username: 'zztest.deleteme' });
+  assert.strictEqual(made.status, 201, JSON.stringify(made.body));
+  const del = await p('DELETE', `/api/admin/teachers/${made.body.id}`);
+  assert.strictEqual(del.status, 200, JSON.stringify(del.body));
+  const list = await p('GET', '/api/admin/teachers');
+  assert.ok(!list.body.teachers.some((t) => t.id === made.body.id), 'deleted teacher must vanish from the list');
 });

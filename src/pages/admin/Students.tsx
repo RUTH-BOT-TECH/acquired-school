@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert, Empty } from './AdminLayout';
-import { Search, UserPlus, Upload, ChevronLeft, ChevronRight, X, ImagePlus } from 'lucide-react';
+import { Search, UserPlus, Upload, ChevronLeft, ChevronRight, X, ImagePlus, KeyRound, Copy, Check } from 'lucide-react';
 
 interface Cls { id: number; name: string; ord: number }
 interface Arm { id: number; class_id: number; name: string }
@@ -51,6 +51,7 @@ export default function Students() {
   const [error, setError] = useState('');
   const [showForm, setShowForm] = useState(false);
   const [showImport, setShowImport] = useState(false);
+  const [showLogins, setShowLogins] = useState(false);
 
   useEffect(() => {
     api('/structure/lookup').then((r) => { setClasses(r.classes); setArms(r.arms); setDepartments(r.departments || []); }).catch(() => {});
@@ -80,6 +81,9 @@ export default function Students() {
           <div className="flex gap-2">
             <button onClick={() => setShowImport(true)} className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-text hover:border-brand hover:text-brand">
               <Upload size={15} /> Import Excel
+            </button>
+            <button onClick={() => setShowLogins(true)} className="flex items-center gap-1.5 rounded-lg border border-line bg-surface px-3 py-2 text-sm font-semibold text-text hover:border-brand hover:text-brand">
+              <KeyRound size={15} /> Create logins
             </button>
             <button onClick={() => setShowForm(true)} className="flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-deep">
               <UserPlus size={15} /> Register student
@@ -166,6 +170,7 @@ export default function Students() {
       </Card>
 
       {showForm && <RegisterModal classes={classes} arms={arms} departments={departments} onClose={() => setShowForm(false)} onDone={() => { setShowForm(false); load(); }} />}
+      {showLogins && <MakeLoginsModal classes={classes} onClose={() => setShowLogins(false)} />}
       {showImport && <ImportModal classes={classes} arms={arms} onClose={() => setShowImport(false)} onDone={() => { setShowImport(false); load(); }} />}
     </>
   );
@@ -379,5 +384,105 @@ export function Field({ label, children }: { label: string; children: React.Reac
       <span className="mb-1 block text-xs font-bold uppercase tracking-wider text-muted">{label}</span>
       {children}
     </label>
+  );
+}
+
+interface LoginRow { student_id: number; full_name: string; username: string; password: string; }
+
+/** Give students their own username + password (bulk). Passwords are shown
+ *  once here so they can be copied out and handed to the students. */
+function MakeLoginsModal({ classes, onClose }: { classes: Cls[]; onClose: () => void }) {
+  const [scope, setScope] = useState('');
+  const [rows, setRows] = useState<LoginRow[] | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [copied, setCopied] = useState(false);
+
+  const create = async () => {
+    setBusy(true); setErr('');
+    try {
+      const r = await api<{ created: LoginRow[] }>('/admin/students/make-logins', {
+        method: 'POST',
+        body: scope ? { class_id: Number(scope) } : {},
+      });
+      setRows(r.created);
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Could not create the logins');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const copyAll = async () => {
+    if (!rows) return;
+    const body = rows.map((r) => `${r.full_name}\t${r.username}\t${r.password}`).join('\n');
+    try { await navigator.clipboard.writeText(`Name\tUsername\tPassword\n${body}`); setCopied(true); } catch { /* clipboard unavailable */ }
+  };
+
+  return (
+    <Modal title="Create student logins" onClose={onClose}>
+      {!rows ? (
+        <div className="space-y-3">
+          <Alert kind="info">
+            Each student gets a username (= their admission number) and a one-time password.
+            They sign in, change the password, and see their own report card. Students who
+            already have a login are skipped.
+          </Alert>
+          <Field label="Which students?">
+            <select value={scope} onChange={(e) => setScope(e.target.value)} className={INPUT}>
+              <option value="">Everyone without a login (all classes)</option>
+              {classes.map((c) => <option key={c.id} value={c.id}>{c.name} only</option>)}
+            </select>
+          </Field>
+          {err && <Alert kind="error">{err}</Alert>}
+          <div className="flex justify-end gap-2">
+            <button onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Cancel</button>
+            <button disabled={busy} onClick={create} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">
+              {busy ? 'Creating…' : 'Create logins'}
+            </button>
+          </div>
+        </div>
+      ) : rows.length === 0 ? (
+        <div className="space-y-3">
+          <Alert kind="info">Everyone in this selection already has a login. Nothing to do.</Alert>
+          <div className="flex justify-end">
+            <button onClick={onClose} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white">Done</button>
+          </div>
+        </div>
+      ) : (
+        <div>
+          <Alert kind="info">
+            <b>{rows.length}</b> login{rows.length === 1 ? '' : 's'} created. Copy these passwords now —
+            each student is asked to change their password at first sign-in.
+          </Alert>
+          <div className="mt-3 max-h-[320px] overflow-auto rounded-xl border border-line">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="border-b border-line bg-bg text-left text-[11px] uppercase tracking-wider text-muted">
+                  <th className="px-3 py-2 font-bold">Name</th>
+                  <th className="px-3 py-2 font-bold">Username</th>
+                  <th className="px-3 py-2 font-bold">Password</th>
+                </tr>
+              </thead>
+              <tbody className="tabular">
+                {rows.map((r) => (
+                  <tr key={r.student_id} className="border-b border-line/60 last:border-0">
+                    <td className="px-3 py-2 font-semibold text-text">{r.full_name}</td>
+                    <td className="px-3 py-2 text-muted">{r.username}</td>
+                    <td className="px-3 py-2 font-mono text-text">{r.password}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <div className="mt-4 flex items-center justify-between">
+            <button onClick={copyAll} className="flex items-center gap-1.5 rounded-lg border border-line px-3.5 py-2 text-sm font-semibold text-text hover:border-brand">
+              {copied ? <Check size={15} className="text-good" /> : <Copy size={15} />} {copied ? 'Copied!' : 'Copy all'}
+            </button>
+            <button onClick={onClose} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white">Done</button>
+          </div>
+        </div>
+      )}
+    </Modal>
   );
 }

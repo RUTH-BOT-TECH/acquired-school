@@ -7,7 +7,7 @@ const { totalScore, gradeFor, validateComponent, attendanceSummary } = require('
 const { getDefaultBands, getSettings } = require('../lib/results');
 
 const router = express.Router();
-router.use(requireAuth);
+router.use(requireAuth, requireRole('super_admin', 'principal', 'teacher'));
 
 const isAdmin = (u) => u.role === 'super_admin' || u.role === 'principal';
 

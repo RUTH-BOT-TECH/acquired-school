@@ -1,4 +1,4 @@
-export type Role = 'super_admin' | 'principal' | 'teacher';
+export type Role = 'super_admin' | 'principal' | 'teacher' | 'student';
 
 export interface Me {
   id: number;
@@ -9,6 +9,7 @@ export interface Me {
   phone?: string | null;
   staff_no?: string | null;
   must_change_password?: boolean;
+  student_id?: number | null;
 }
 
 export class ApiError extends Error {

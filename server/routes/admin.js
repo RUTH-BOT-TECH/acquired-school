@@ -260,11 +260,73 @@ router.put('/students/:id', async (req, res) => {
     if (!fields.length) return res.json({ ok: true, changed: 0 });
     args.push(id);
     await q(`UPDATE app.students SET ${fields.join(', ')}, updated_at = now() WHERE id = $${args.length}`, args);
+    // keep the login username in step with the admission number
+    if (b.admission_no !== undefined) {
+      const uname = String(b.admission_no).trim().toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 30);
+      if (uname) {
+        await q(
+          `UPDATE app.users SET username = $1
+            WHERE student_id = $2
+              AND NOT EXISTS (SELECT 1 FROM app.users u2 WHERE lower(u2.username) = lower($1) AND u2.student_id <> $2)`,
+          [uname, id]
+        );
+      }
+    }
     audit(req, 'student_update', 'student', id, { fields: Object.keys(b).filter((k) => k !== 'photo'), photo: b.photo !== undefined });
     res.json({ ok: true });
   } catch (err) {
     console.error('student update:', err.message);
     res.status(500).json({ ok: false, error: 'Could not update the student' });
+  }
+});
+
+/* ------------------------------------------------- student logins (bulk)
+   Give students their own username + password so they can sign in and see
+   their own report card. Admin/principal only — no self-signup. The
+   passwords are shown once so they can be copied out and handed over. */
+router.post('/students/make-logins', async (req, res) => {
+  try {
+    const b = req.body || {};
+    const classId = b.class_id ? parseInt(b.class_id, 10) : null;
+    const ids = Array.isArray(b.student_ids) ? b.student_ids.map((x) => parseInt(x, 10)).filter(Boolean) : null;
+
+    const rows = ids && ids.length
+      ? await many(
+          `SELECT id, full_name, admission_no FROM app.students
+            WHERE id = ANY($1::int[]) AND NOT EXISTS (SELECT 1 FROM app.users u WHERE u.student_id = app.students.id)
+            ORDER BY full_name`, [ids])
+      : await many(
+          `SELECT id, full_name, admission_no FROM app.students
+            WHERE status = 'active' AND is_demo = FALSE
+              AND ($1::int IS NULL OR class_id = $1)
+              AND NOT EXISTS (SELECT 1 FROM app.users u WHERE u.student_id = app.students.id)
+            ORDER BY full_name`, [classId]);
+
+    const made = [];
+    for (const st of rows) {
+      // username starts from the admission number (or the name), made unique
+      let base = String(st.admission_no || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 24);
+      if (!base) base = String(st.full_name || '').toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 20) || `student${st.id}`;
+      let username = base;
+      for (let n = 2; n <= 9; n++) {
+        const clash = await one('SELECT 1 FROM app.users WHERE lower(username) = lower($1)', [username]);
+        if (!clash) break;
+        username = `${base}${n}`;
+      }
+      const password = 'Acq-' + crypto.randomBytes(3).toString('hex');
+      const hash = await hashPassword(password);
+      const row = await one(
+        `INSERT INTO app.users (role, username, full_name, student_id, password_hash, must_change_password)
+         VALUES ('student', $1, $2, $3, $4, TRUE) RETURNING id`,
+        [username, st.full_name, st.id, hash]
+      );
+      made.push({ student_id: st.id, full_name: st.full_name, username, password });
+    }
+    audit(req, 'student_logins_create', 'users', classId || (ids ? ids.length : 'all'), { count: made.length });
+    res.status(201).json({ ok: true, created: made });
+  } catch (err) {
+    console.error('make-logins:', err.message);
+    res.status(500).json({ ok: false, error: 'Could not create the student logins' });
   }
 });
 
@@ -425,8 +487,11 @@ router.put('/teachers/:id', async (req, res) => {
 router.delete('/teachers/:id', async (req, res) => {
   try {
     const id = parseInt(req.params.id, 10);
-    await q("UPDATE app.users SET active = FALSE WHERE id = $1 AND role = 'teacher'", [id]);
-    audit(req, 'teacher_deactivate', 'user', id);
+    // really remove the account; the teacher's scores and history stay (their
+    // "entered by" pointer simply clears)
+    const gone = await q("DELETE FROM app.users WHERE id = $1 AND role = 'teacher'", [id]);
+    if (!gone.rowCount) return res.status(404).json({ ok: false, error: 'Teacher not found' });
+    audit(req, 'teacher_delete', 'user', id);
     res.json({ ok: true });
   } catch (err) {
     console.error('teacher deactivate:', err.message);

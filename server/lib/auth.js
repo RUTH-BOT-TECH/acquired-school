@@ -68,7 +68,7 @@ async function currentUser(req) {
   if (!token) return null;
   const row = await one(
     `SELECT u.id, u.role, u.username, u.full_name, u.email, u.phone, u.staff_no,
-            u.active, u.must_change_password, t.expires_at
+            u.active, u.must_change_password, u.student_id, t.expires_at
        FROM app.auth_tokens t
        JOIN app.users u ON u.id = t.user_id
       WHERE t.token_hash = $1 AND t.expires_at > now()`,

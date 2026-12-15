@@ -10,6 +10,7 @@ const { requireAuth, requireRole, audit } = require('../lib/auth');
  * Reading is open to any signed-in staff member; writing is admin-only.
  */
 const router = express.Router();
+router.use(requireAuth, requireRole('super_admin', 'principal', 'teacher'));
 
 /* ----------------------------------------------------------- public reads */
 
