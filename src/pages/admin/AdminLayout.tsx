@@ -12,7 +12,7 @@ const ADMIN_ITEMS: Item[] = [
   { to: '/app', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/app/students', label: 'Students', icon: Users },
   { to: '/app/teachers', label: 'Teachers', icon: GraduationCap },
-  { to: '/app/structure', label: 'Classes & Subjects', icon: BookOpen, roles: ['super_admin'] },
+  { to: '/app/structure', label: 'Classes & Subjects', icon: BookOpen, roles: ['super_admin', 'principal'] },
   { to: '/app/sessions', label: 'Sessions & Terms', icon: CalendarDays, roles: ['super_admin'] },
   { to: '/app/results', label: 'Results & Approval', icon: ClipboardCheck },
   { to: '/app/broadsheet', label: 'Broadsheet', icon: FileSpreadsheet },

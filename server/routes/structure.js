@@ -55,7 +55,7 @@ router.get('/class-subjects', requireAuth, async (req, res) => {
 
 /* ---------------------------------------------------------------- classes */
 
-router.post('/classes', requireAuth, requireRole('super_admin'), async (req, res) => {
+router.post('/classes', requireAuth, requireRole('super_admin', 'principal'), async (req, res) => {
   try {
     const name = String((req.body || {}).name || '').trim();
     const section = String((req.body || {}).section || '').trim();
@@ -77,7 +77,7 @@ router.post('/classes', requireAuth, requireRole('super_admin'), async (req, res
   }
 });
 
-router.put('/classes/:id', requireAuth, requireRole('super_admin'), async (req, res) => {
+router.put('/classes/:id', requireAuth, requireRole('super_admin', 'principal'), async (req, res) => {
   try {
     const b = req.body || {};
     const fields = []; const args = [];
@@ -96,7 +96,7 @@ router.put('/classes/:id', requireAuth, requireRole('super_admin'), async (req, 
   }
 });
 
-router.post('/classes/:id/arms', requireAuth, requireRole('super_admin'), async (req, res) => {
+router.post('/classes/:id/arms', requireAuth, requireRole('super_admin', 'principal'), async (req, res) => {
   try {
     const name = String((req.body || {}).name || '').trim().toUpperCase();
     if (!name) return res.status(400).json({ ok: false, error: 'Arm name is required' });
@@ -113,7 +113,7 @@ router.post('/classes/:id/arms', requireAuth, requireRole('super_admin'), async 
   }
 });
 
-router.delete('/arms/:id', requireAuth, requireRole('super_admin'), async (req, res) => {
+router.delete('/arms/:id', requireAuth, requireRole('super_admin', 'principal'), async (req, res) => {
   try {
     const used = await one('SELECT count(*)::int AS n FROM app.students WHERE arm_id = $1', [req.params.id]);
     if (used.n > 0) return res.status(409).json({ ok: false, error: 'Arm still has students — move them first' });
@@ -128,7 +128,7 @@ router.delete('/arms/:id', requireAuth, requireRole('super_admin'), async (req, 
 
 /* --------------------------------------------------------------- subjects */
 
-router.post('/subjects', requireAuth, requireRole('super_admin'), async (req, res) => {
+router.post('/subjects', requireAuth, requireRole('super_admin', 'principal'), async (req, res) => {
   try {
     const b = req.body || {};
     const name = String(b.name || '').trim();
@@ -151,7 +151,7 @@ router.post('/subjects', requireAuth, requireRole('super_admin'), async (req, re
   }
 });
 
-router.put('/subjects/:id', requireAuth, requireRole('super_admin'), async (req, res) => {
+router.put('/subjects/:id', requireAuth, requireRole('super_admin', 'principal'), async (req, res) => {
   try {
     const b = req.body || {};
     const fields = []; const args = [];
@@ -170,7 +170,7 @@ router.put('/subjects/:id', requireAuth, requireRole('super_admin'), async (req,
   }
 });
 
-router.post('/class-subjects/toggle', requireAuth, requireRole('super_admin'), async (req, res) => {
+router.post('/class-subjects/toggle', requireAuth, requireRole('super_admin', 'principal'), async (req, res) => {
   try {
     const { class_id, subject_id, enabled } = req.body || {};
     const deptId = req.body.department_id ? parseInt(req.body.department_id, 10) : null;

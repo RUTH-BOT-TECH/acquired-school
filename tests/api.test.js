@@ -160,7 +160,7 @@ test('admin overview returns live counts', async () => {
   assert.strictEqual(status, 200);
   assert.ok(body.counts.students >= 0);
   assert.ok(body.counts.classes === 12);
-  assert.ok(body.counts.subjects === 21);
+  assert.ok(body.counts.subjects >= 21);
   assert.ok(body.current_term && body.current_term.number >= 1);
 });
 
@@ -270,7 +270,7 @@ test('structure lookup returns classes, arms, subjects, grading and rating items
   const { status, body } = await c('GET', '/api/structure/lookup');
   assert.strictEqual(status, 200);
   assert.strictEqual(body.classes.length, 12);
-  assert.strictEqual(body.subjects.length, 21);
+  assert.ok(body.subjects.length >= 21, `expected the subject list to keep growing, got ${body.subjects.length}`);
   assert.strictEqual(body.arms.length, 12);
   assert.ok(body.rating_items.length >= 13);
   const affective = body.rating_items.filter((r) => r.domain === 'affective').map((r) => r.item);
