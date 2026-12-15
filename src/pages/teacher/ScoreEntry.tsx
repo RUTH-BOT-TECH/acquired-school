@@ -4,7 +4,7 @@ import { api, termLabel, ApiError } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert } from '../admin/AdminLayout';
 import { INPUT } from '../admin/Students';
 import TermClassArmPicker from './Picker';
-import { Save, Send, Lock, CheckCircle2, History, Eye } from 'lucide-react';
+import { Save, Send, Lock, CheckCircle2, History, Eye, Pencil } from 'lucide-react';
 import { type CardData } from '../../lib/card';
 import { ReportOverlay } from '../../components/ReportCardView';
 
@@ -34,6 +34,9 @@ export default function ScoreEntry() {
   const [busy, setBusy] = useState(false);
   const [audit, setAudit] = useState<any[] | null>(null);
   const [report, setReport] = useState<(CardData & { photo_data_url?: string | null }) | null>(null);
+  const [editing, setEditing] = useState<number | null>(null);
+  const [editName, setEditName] = useState('');
+  const skipNameBlur = useRef(false);
   const inputs = useRef<Record<string, HTMLInputElement | null>>({});
 
   useEffect(() => {
@@ -73,6 +76,23 @@ export default function ScoreEntry() {
       setMsg('Department saved');
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : 'Failed to save department');
+      load();
+    }
+  };
+
+  // teachers can fix a student's name themselves (e.g. one that came in cut off)
+  const saveName = async (sid: number) => {
+    setEditing(null);
+    const full_name = editName.trim();
+    const current = rows.find((r) => r.student_id === sid);
+    if (!full_name || !current || full_name === current.full_name) return;
+    setErr(''); setMsg('');
+    try {
+      await api(`/teacher/students/${sid}/name`, { method: 'PUT', body: { full_name } });
+      setRows((rs) => rs.map((r) => (r.student_id === sid ? { ...r, full_name } : r)));
+      setMsg('Name updated');
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Failed to update the name');
       load();
     }
   };
@@ -178,7 +198,33 @@ export default function ScoreEntry() {
                             ? <img src={`/api/teacher/students/${r.student_id}/photo`} alt="" className="h-8 w-8 rounded-md border border-line object-cover" />
                             : <span className="flex h-8 w-8 items-center justify-center rounded-md bg-bg text-[10px] font-bold text-muted">{r.full_name.slice(0, 2).toUpperCase()}</span>}
                           <div>
-                            <p className="font-semibold leading-tight text-text">{r.full_name}</p>
+                            {editing === r.student_id ? (
+                              <input
+                                autoFocus
+                                value={editName}
+                                onChange={(e) => setEditName(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') e.currentTarget.blur();
+                                  if (e.key === 'Escape') { skipNameBlur.current = true; setEditing(null); }
+                                }}
+                                onBlur={() => {
+                                  if (skipNameBlur.current) { skipNameBlur.current = false; return; }
+                                  saveName(r.student_id);
+                                }}
+                                className="w-full max-w-[190px] rounded-md border border-line bg-surface px-1.5 py-0.5 text-[13px] font-semibold text-text"
+                              />
+                            ) : (
+                              <p className="font-semibold leading-tight text-text">
+                                {r.full_name}
+                                <button
+                                  onClick={() => { setEditing(r.student_id); setEditName(r.full_name); }}
+                                  title="Edit name"
+                                  className="ml-1.5 inline-flex align-middle text-muted hover:text-brand"
+                                >
+                                  <Pencil size={11} />
+                                </button>
+                              </p>
+                            )}
                             <p className="text-[11px] text-muted">{r.admission_no}</p>
                             {hasDepts && (
                               <select

@@ -102,6 +102,24 @@ router.get('/students/:id/photo', async (req, res) => {
   }
 });
 
+/* Correct a student's name — e.g. one that came in cut off when the register
+   was pasted (like "Adebokale Motunrayo Adebọ…"). Teachers do this themselves
+   right from the score sheet. */
+router.put('/students/:id/name', async (req, res) => {
+  try {
+    const id = Number(req.params.id);
+    const fullName = String((req.body && req.body.full_name) || '').trim();
+    if (!fullName) return res.status(400).json({ ok: false, error: 'Full name is required' });
+    if (fullName.length > 120) return res.status(400).json({ ok: false, error: 'Name is too long (max 120 characters)' });
+    const upd = await q('UPDATE app.students SET full_name = $1 WHERE id = $2', [fullName, id]);
+    if (!upd.rowCount) return res.status(404).json({ ok: false, error: 'Student not found' });
+    audit(req, 'rename_student', 'student', id, { full_name: fullName });
+    res.json({ ok: true, full_name: fullName });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: 'Failed to update the name' });
+  }
+});
+
 /* Set the student's SS department (Science / Arts / Commercial) — teachers do
    this themselves from the score sheet. null clears it. */
 router.put('/students/:id/department', async (req, res) => {

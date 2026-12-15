@@ -480,6 +480,14 @@ test('teachers can set and clear a student department themselves', async () => {
   assert.strictEqual(clr.status, 200, JSON.stringify(clr.body));
   const bad = await t('PUT', `/api/teacher/students/${st.body.id}/department`, { department_id: 999999 });
   assert.strictEqual(bad.status, 400);
+
+  // the teacher can also fix a student's name themselves
+  const ren = await t('PUT', `/api/teacher/students/${st.body.id}/name`, { full_name: 'ZZTEST DeptRenamed' });
+  assert.strictEqual(ren.status, 200, JSON.stringify(ren.body));
+  const renamed = await t('GET', `/api/results/report-card/${st.body.id}?term_id=${term.id}`);
+  assert.strictEqual(renamed.body.card.student.full_name, 'ZZTEST DeptRenamed');
+  const empty = await t('PUT', `/api/teacher/students/${st.body.id}/name`, { full_name: '  ' });
+  assert.strictEqual(empty.status, 400);
 });
 
 /* ------------------------------------------------------------------ results */
