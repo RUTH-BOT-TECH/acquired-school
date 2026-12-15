@@ -42,3 +42,9 @@ body { background: var(--color-bg); color: var(--color-text); font-family: var(-
   @page { size: A4; margin: 0; }
 }
 .print-only { display: none; }
+
+/* keeps the navy header, zebra rows and soft fills when the sheet is printed */
+.print-sheet {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}

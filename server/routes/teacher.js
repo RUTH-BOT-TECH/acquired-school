@@ -88,6 +88,20 @@ router.get('/scope', async (req, res) => {
 
 /* --------------------------------------------------------- score sheet */
 
+/* ---------------------------------------------------------- student photo
+   Teachers see the same passport photos as the admin pages. */
+router.get('/students/:id/photo', async (req, res) => {
+  try {
+    const row = await one('SELECT photo, photo_mime FROM app.students WHERE id = $1', [req.params.id]);
+    if (!row || !row.photo) return res.status(404).json({ ok: false, error: 'No photo' });
+    res.setHeader('Content-Type', row.photo_mime || 'image/jpeg');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(row.photo);
+  } catch (err) {
+    res.status(500).json({ ok: false, error: 'Failed to load photo' });
+  }
+});
+
 router.get('/score-sheet', async (req, res) => {
   try {
     const classId = parseInt(req.query.class_id, 10);

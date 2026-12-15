@@ -4,7 +4,8 @@ import { useAuth } from '../../App';
 import { PageHead, Card, Spinner, Alert, Empty } from './AdminLayout';
 import { Modal, Field, INPUT } from './Students';
 import { CheckCircle2, Undo2, Send, Lock, Unlock, Eye } from 'lucide-react';
-import { buildReportCardPdf, type CardData } from '../../lib/card';
+import { type CardData } from '../../lib/card';
+import { ReportOverlay } from '../../components/ReportCardView';
 
 interface ArmRow { class_id: number; class_name: string; arm_id: number; arm_name: string; students: number; submitted: number; returned: number; approved: number; published: number }
 
@@ -176,11 +177,7 @@ export default function ResultsControl() {
         </Card>
       )}
 
-      {viewCard && (
-        <Modal title={`Report card — ${viewCard.student.full_name}`} onClose={() => setViewCard(null)}>
-          <ReportPreview card={viewCard} onClose={() => setViewCard(null)} />
-        </Modal>
-      )}
+      {viewCard && <ReportOverlay card={viewCard} onClose={() => setViewCard(null)} />}
       {reopenFor && (
         <Modal title="Reopen published results" onClose={() => setReopenFor(null)}>
           <ReopenForm onClose={() => setReopenFor(null)} onSubmit={async (reason) => {
@@ -190,28 +187,6 @@ export default function ResultsControl() {
         </Modal>
       )}
     </>
-  );
-}
-
-function ReportPreview({ card, onClose }: { card: CardData; onClose: () => void }) {
-  const [busy, setBusy] = useState(false);
-  return (
-    <div>
-      <div className="rounded-xl bg-bg p-4 text-sm">
-        <p className="font-bold text-text">{card.student.full_name}</p>
-        <p className="text-xs text-muted">{card.student.admission_no} · {card.student.class_name} {card.student.arm} · {card.term.session} · {termLabel(card.term.number)}</p>
-        <p className="mt-2 text-xs text-muted">Status: <b className="uppercase">{card.status}</b></p>
-        <div className="mt-2 grid grid-cols-3 gap-2 text-center text-xs">
-          <div className="rounded-lg bg-surface p-2"><p className="text-muted">Average</p><p className="font-bold">{card.totals.average ?? '—'}%</p></div>
-          <div className="rounded-lg bg-surface p-2"><p className="text-muted">Position</p><p className="font-bold">{card.totals.position ?? '—'} / {card.totals.class_size}</p></div>
-          <div className="rounded-lg bg-surface p-2"><p className="text-muted">Total</p><p className="font-bold">{card.totals.total ?? '—'}</p></div>
-        </div>
-      </div>
-      <div className="mt-4 flex justify-end gap-2">
-        <button onClick={onClose} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Close</button>
-        <button disabled={busy} onClick={async () => { setBusy(true); try { await buildReportCardPdf(card, { download: true }); } finally { setBusy(false); } }} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-60">{busy ? 'Building…' : 'Download PDF'}</button>
-      </div>
-    </div>
   );
 }
 

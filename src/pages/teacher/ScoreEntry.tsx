@@ -4,7 +4,9 @@ import { api, termLabel, ApiError } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert } from '../admin/AdminLayout';
 import { INPUT } from '../admin/Students';
 import TermClassArmPicker from './Picker';
-import { Save, Send, Lock, CheckCircle2, History } from 'lucide-react';
+import { Save, Send, Lock, CheckCircle2, History, Eye } from 'lucide-react';
+import { type CardData } from '../../lib/card';
+import { ReportOverlay } from '../../components/ReportCardView';
 
 interface Row {
   student_id: number; admission_no: string; full_name: string; has_photo: boolean;
@@ -31,6 +33,7 @@ export default function ScoreEntry() {
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
   const [audit, setAudit] = useState<any[] | null>(null);
+  const [report, setReport] = useState<(CardData & { photo_data_url?: string | null }) | null>(null);
   const inputs = useRef<Record<string, HTMLInputElement | null>>({});
 
   useEffect(() => {
@@ -46,6 +49,16 @@ export default function ScoreEntry() {
       .catch((e) => setErr(e.message)).finally(() => setLoading(false));
   };
   useEffect(load, [classId, armId, subjectId, termId]);
+
+  const openReport = async (r: Row) => {
+    setErr('');
+    try {
+      const res = await api(`/results/report-card/${r.student_id}?term_id=${termId}`);
+      setReport({ ...res.card, photo_data_url: r.has_photo ? `/api/teacher/students/${r.student_id}/photo` : null });
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Failed to load the report card');
+    }
+  };
 
   const set = (sid: number, field: 'ca1' | 'ca2' | 'exam', value: string) => {
     const v = value === '' ? null : Math.min(Number(value), assessment[field]);
@@ -136,6 +149,7 @@ export default function ScoreEntry() {
                     <th className="w-16 px-2 py-2.5 text-center font-bold">Total</th>
                     <th className="w-14 px-2 py-2.5 text-center font-bold">Grade</th>
                     <th className="px-3 py-2.5 font-bold">Remark</th>
+                    <th className="w-10 px-2 py-2.5" />
                   </tr>
                 </thead>
                 <tbody className="tabular">
@@ -144,7 +158,7 @@ export default function ScoreEntry() {
                       <td className="px-3 py-2">
                         <div className="flex items-center gap-2.5">
                           {r.has_photo
-                            ? <img src={`/api/admin/students/${r.student_id}/photo`} alt="" className="h-8 w-8 rounded-md border border-line object-cover" />
+                            ? <img src={`/api/teacher/students/${r.student_id}/photo`} alt="" className="h-8 w-8 rounded-md border border-line object-cover" />
                             : <span className="flex h-8 w-8 items-center justify-center rounded-md bg-bg text-[10px] font-bold text-muted">{r.full_name.slice(0, 2).toUpperCase()}</span>}
                           <div>
                             <p className="font-semibold leading-tight text-text">{r.full_name}</p>
@@ -179,6 +193,11 @@ export default function ScoreEntry() {
                       <td className="px-2 py-2 text-center font-bold text-text">{r.total ?? '–'}</td>
                       <td className="px-2 py-2 text-center font-extrabold text-brand">{r.grade ?? '–'}</td>
                       <td className="px-3 py-2 text-xs text-muted">{r.remark ?? '–'}{r.submitted && <span className="ml-1.5 text-good">✓</span>}</td>
+                      <td className="px-2 py-2 text-right">
+                        <button onClick={() => openReport(r)} title="Report card" className="inline-flex items-center rounded-lg border border-line px-2 py-1.5 text-brand hover:border-brand">
+                          <Eye size={13} />
+                        </button>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -205,6 +224,8 @@ export default function ScoreEntry() {
           <button onClick={() => api(`/teacher/score-audit?term_id=${termId}`).then((r) => setAudit(r.rows))} className="mt-3 flex items-center gap-1.5 text-xs font-semibold text-brand hover:underline"><History size={13} /> View change history</button>
         </>
       )}
+
+      {report && <ReportOverlay card={report} onClose={() => setReport(null)} />}
     </>
   );
 }
