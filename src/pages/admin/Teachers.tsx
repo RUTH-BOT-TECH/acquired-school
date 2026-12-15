@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api, ApiError, fmtDate } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert, Empty } from './AdminLayout';
 import { Modal, Field, INPUT } from './Students';
-import { UserPlus, KeyRound, Plus, X, ShieldCheck } from 'lucide-react';
+import { UserPlus, KeyRound, Plus, X, ShieldCheck, Copy, Check } from 'lucide-react';
 
 interface Teacher { id: number; username: string; full_name: string; email?: string; phone?: string; staff_no?: string; active: boolean; last_login_at?: string; assignments: number }
 interface FormTeacher { session_id: number; class_id: number; class_name: string; arm_id: number; arm_name: string; teacher_id: number; teacher_name: string }
@@ -15,6 +15,7 @@ export default function Teachers() {
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState('');
   const [showNew, setShowNew] = useState(false);
+  const [showBulk, setShowBulk] = useState(false);
   const [issuing, setIssuing] = useState<{ name: string; username: string; password: string } | null>(null);
   const [assignFor, setAssignFor] = useState<Teacher | null>(null);
   const [formTeachers, setFormTeachers] = useState<FormTeacher[]>([]);
@@ -35,8 +36,11 @@ export default function Teachers() {
 
   return (
     <>
-      <PageHead title="Teachers" sub={`${rows.length} teacher account${rows.length === 1 ? '' : 's'}`} right={
-        <button onClick={() => setShowNew(true)} className="flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-deep"><UserPlus size={15} /> Create teacher account</button>
+      <PageHead title="Teachers" sub={`${rows.length} teacher account${rows.length === 1 ? '' : 's'} · only the admin and the principal create accounts — nobody signs up themselves`} right={
+        <div className="flex flex-wrap gap-2">
+          <button onClick={() => setShowBulk(true)} className="flex items-center gap-1.5 rounded-lg border border-line px-3.5 py-2 text-sm font-semibold text-text hover:border-brand">Add many at once</button>
+          <button onClick={() => setShowNew(true)} className="flex items-center gap-1.5 rounded-lg bg-brand px-3.5 py-2 text-sm font-semibold text-white hover:bg-brand-deep"><UserPlus size={15} /> Create teacher account</button>
+        </div>
       } />
       {err && <div className="mb-3"><Alert>{err}</Alert></div>}
 
@@ -107,6 +111,12 @@ export default function Teachers() {
           </dl>
           <p className="mt-2 text-xs text-muted">The teacher will be asked to set their own password after first sign-in.</p>
           <div className="mt-4 flex justify-end"><button onClick={() => setIssuing(null)} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white">Done</button></div>
+        </Modal>
+      )}
+      {showBulk && (
+        <Modal title="Add many teachers at once" onClose={() => { setShowBulk(false); load(); }}>
+          <BulkAddTeachers />
+          <div className="mt-4 flex justify-end"><button onClick={() => { setShowBulk(false); load(); }} className="rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white">Close</button></div>
         </Modal>
       )}
       {assignFor && lookup && (
@@ -256,5 +266,98 @@ function FormTeacherForm({ teacher, lookup, onDone }: { teacher: Teacher; lookup
         <button disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"><ShieldCheck size={14} /> {busy ? 'Saving…' : 'Set form teacher'}</button>
       </div>
     </form>
+  );
+}
+
+/** Bulk-create teacher accounts from pasted lines: "Full name, username"
+ *  (username optional — one is generated). Shows a copyable credentials list. */
+function BulkAddTeachers() {
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [results, setResults] = useState<{ name: string; username: string; password: string; error?: string }[] | null>(null);
+  const [copied, setCopied] = useState(false);
+
+  const deriveUsername = (fullName: string) => {
+    const parts = fullName.toLowerCase().replace(/[^a-z\s-]/g, '').trim().split(/[\s-]+/).filter(Boolean);
+    if (!parts.length) return 't.staff';
+    const last = parts[parts.length - 1];
+    const first = parts[0][0] || 't';
+    return `${first}.${last}`.slice(0, 28);
+  };
+
+  const run = async () => {
+    setBusy(true); setCopied(false);
+    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+    const out: { name: string; username: string; password: string; error?: string }[] = [];
+    for (const line of lines) {
+      const [namePart, userPart] = line.split(',');
+      const name = (namePart || '').trim();
+      if (!name) continue;
+      let username = (userPart || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '');
+      if (!username) username = deriveUsername(name);
+      let done = false;
+      for (let attempt = 0; attempt < 5 && !done; attempt++) {
+        const candidate = attempt === 0 ? username : `${username}${attempt + 1}`;
+        try {
+          const r = await api('/admin/teachers', { method: 'POST', body: { full_name: name, username: candidate } });
+          out.push({ name, username: r.username, password: r.initial_password || '' });
+          done = true;
+        } catch (e) {
+          const msg = e instanceof ApiError ? e.message : 'Could not create';
+          if (msg.includes('username is taken') && attempt < 4) continue;
+          out.push({ name, username: candidate, password: '', error: msg });
+          done = true;
+        }
+      }
+    }
+    setResults(out);
+    setBusy(false);
+  };
+
+  const copyAll = async () => {
+    if (!results) return;
+    const body = results.map((r) => `${r.name}\t${r.username}\t${r.password || r.error || ''}`).join('\n');
+    try { await navigator.clipboard.writeText(`Name\tUsername\tPassword\n${body}`); setCopied(true); } catch { /* clipboard unavailable */ }
+  };
+
+  if (results) {
+    return (
+      <div>
+        <Alert kind="success">{results.filter((r) => !r.error).length} account{results.length === 1 ? '' : 's'} created. Copy these details now — passwords are shown only once.</Alert>
+        <div className="mt-3 max-h-72 overflow-y-auto rounded-xl border border-line">
+          <table className="w-full text-sm">
+            <thead><tr className="bg-bg text-left text-[10px] uppercase tracking-wider text-muted"><th className="px-3 py-2">Name</th><th className="px-3 py-2">Username</th><th className="px-3 py-2">Password</th></tr></thead>
+            <tbody className="tabular">
+              {results.map((r, i) => (
+                <tr key={i} className="border-t border-line/70">
+                  <td className="px-3 py-2">{r.name}</td>
+                  <td className="px-3 py-2 font-mono">{r.username}</td>
+                  <td className={`px-3 py-2 font-mono ${r.error ? 'text-bad' : ''}`}>{r.error || r.password}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <button onClick={copyAll} className="mt-3 flex items-center gap-1.5 rounded-lg border border-line px-3.5 py-2 text-sm font-semibold text-text hover:border-brand">{copied ? <Check size={15} className="text-good" /> : <Copy size={15} />} {copied ? 'Copied!' : 'Copy all'}</button>
+        <p className="mt-2 text-xs text-muted">Give each teacher their username and password. They will be asked to set their own password the first time they log in.</p>
+      </div>
+    );
+  }
+
+  return (
+    <div>
+      <p className="text-sm text-text">Paste one teacher per line — <b>Full name, username</b> (the username is optional; one is generated from the name).</p>
+      <textarea
+        rows={8}
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        placeholder={'Adebayo Ogunleye, a.ogunleye\nMaryam Sani\nChinedu Okoro, c.okoro'}
+        className="mt-3 w-full rounded-xl border border-line bg-bg px-3 py-2.5 font-mono text-sm outline-none focus:border-brand"
+      />
+      <div className="mt-3 flex items-center justify-between gap-2">
+        <p className="text-xs text-muted">{text.split('\n').filter((l) => l.trim()).length} line{text.split('\n').filter((l) => l.trim()).length === 1 ? '' : 's'} ready</p>
+        <button disabled={busy || !text.trim()} onClick={run} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">{busy ? 'Creating…' : 'Create accounts'}</button>
+      </div>
+    </div>
   );
 }
