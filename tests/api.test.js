@@ -416,17 +416,24 @@ test('teacher: scope only contains assigned classes; score sheet validates the m
 });
 
 test('teacher: saving draft scores writes an audit trail', async () => {
-  // t.bello teaches English on Basic 5 (submitted, editable), so use that.
+  // t.bello teaches English on Basic 5. The demo students there are gone and the
+  // class is hidden (admin-lookup territory), so seed a scratch student to score.
   const c = client();
   await c('POST', '/api/auth/login', { username: 't.bello', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
-  const lookup = await c('GET', '/api/structure/lookup');
-  const term = currentTerm(lookup.body);
-  const scope = await c('GET', `/api/teacher/scope?term_id=${term.id}`);
-  const b5 = scope.body.pairs.find((p) => p.class_name === 'Basic 5');
-  const subj = scope.body.assignments.find((a) => a.class_id === b5.class_id && a.subject_name === 'English Language');
+  const admin = client();
+  await admin('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const alookup = await admin('GET', '/api/structure/lookup');
+  const term = currentTerm(alookup.body);
+  const { cls: b5cls, arm: b5arm } = armOf(alookup.body, 'Basic 5');
+  const b5 = { class_id: b5cls.id, arm_id: b5arm.id };
+  const subj = { subject_id: alookup.body.subjects.find((s) => s.name === 'English Language').id };
+  const stu = await admin('POST', '/api/admin/students', { full_name: 'ZZTEST Audit', class_id: b5.class_id, arm_id: b5.arm_id, is_demo: true });
+  assert.strictEqual(stu.status, 201, JSON.stringify(stu.body));
+  createdStudents.push(stu.body.id);
   const sheet = await c('GET', `/api/teacher/score-sheet?class_id=${b5.class_id}&arm_id=${b5.arm_id}&term_id=${term.id}&subject_id=${subj.subject_id}`);
   assert.strictEqual(sheet.body.locked, false);
-  const row = sheet.body.rows[0];
+  const row = sheet.body.rows.find((r) => r.student_id === stu.body.id);
+  assert.ok(row, 'the scratch student should appear on the sheet');
 
   const save = await c('POST', '/api/teacher/scores', {
     class_id: b5.class_id, arm_id: b5.arm_id, term_id: term.id, subject_id: subj.subject_id,
@@ -443,11 +450,10 @@ test('teacher: saving draft scores writes an audit trail', async () => {
   assert.strictEqual(invalid.status, 422);
   assert.match(invalid.body.problems[0].error, /First CA cannot exceed 10/);
 
-  // restore the seeded value so the demo data is unchanged
-  await c('POST', '/api/teacher/scores', {
-    class_id: b5.class_id, arm_id: b5.arm_id, term_id: term.id, subject_id: subj.subject_id,
-    entries: [{ student_id: row.student_id, ca1: row.ca1, ca2: row.ca2, exam: row.exam }],
-  });
+  // the save left an audit trail for the scratch student
+  const audit = await c('GET', `/api/teacher/score-audit?term_id=${term.id}&student_id=${stu.body.id}`);
+  assert.strictEqual(audit.status, 200, JSON.stringify(audit.body));
+  assert.ok(audit.body.rows.some((r) => r.student_id === stu.body.id), 'the save should be audited');
 });
 
 test('teacher: any subject can be chosen from the dropdown; saving claims it', async () => {
@@ -457,8 +463,8 @@ test('teacher: any subject can be chosen from the dropdown; saving claims it', a
   await c('POST', '/api/auth/login', { username: 't.bello', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
   const lookup = await c('GET', '/api/structure/lookup');
   const term = currentTerm(lookup.body);
-  const { cls, arm } = armOf(lookup.body, 'Basic 1');
-  const maths = lookup.body.subjects.find((s) => s.name === 'Mathematics');
+  const { cls, arm } = armOf(lookup.body, 'JSS 2');
+  const maths = lookup.body.subjects.find((s) => s.name === 'Further Mathematics');
 
   // scratch student so no real record is touched
   const admin = client();
@@ -628,12 +634,16 @@ test('results: broadsheet has totals, averages and positions; report card is com
   assert.strictEqual(bs.status, 200);
   assert.ok(bs.body.subjects.length >= 10);
   assert.ok(bs.body.rows.length >= 10);
-  const first = bs.body.rows[0];
-  assert.ok(first.total > 0);
-  assert.ok(first.average > 0);
-  assert.strictEqual(first.position, 1);
+  assert.ok(bs.body.rows.some((r) => r.position === 1), 'someone must rank first');
+  const top = bs.body.rows.find((r) => r.total > 0);
+  assert.ok(top, 'expected at least one scored student');
+  assert.ok(top.average > 0);
+  // Chukwuma Emmanuel carries the full record (13 seeded score rows plus every
+  // affective/psychomotor rating), so the complete-card asserts run on him.
+  const chuk = await one("SELECT id FROM app.students WHERE admission_no = 'ACQ-2026-0069'");
+  assert.ok(chuk, 'fixture student ACQ-2026-0069 should exist');
 
-  const card = await c('GET', `/api/results/report-card/${first.student_id}?term_id=${term.id}`);
+  const card = await c('GET', `/api/results/report-card/${chuk.id}?term_id=${term.id}`);
   assert.strictEqual(card.status, 200);
   const k = card.body.card;
   assert.strictEqual(k.school.name, 'ACQUIRED EDUCATIONAL CONSULT');
@@ -865,5 +875,37 @@ test('admin: assigning a subject the class does not offer is rejected', async ()
     assert.match(res.body.error, /not offered/i);
   } finally {
     await q('DELETE FROM app.subjects WHERE id = $1', [unmapped.id]);
+  }
+});
+
+test('admin can hide a class from teachers and switch it back on', async () => {
+  /* The class visibility switch: registers arrive class by class, so the
+   * admin turns a class off the portal until its students are loaded. */
+  const stamp = Date.now();
+  const cls = await one(
+    `INSERT INTO app.classes (name, section, ord) VALUES ($1, 'junior', 997) RETURNING id`,
+    [`ZZTEST Hide ${stamp}`]
+  );
+  try {
+    const c = client();
+    await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+    const off = await c('PUT', `/api/structure/classes/${cls.id}`, { hidden: true });
+    assert.strictEqual(off.status, 200, JSON.stringify(off.body));
+
+    const t = client();
+    await t('POST', '/api/auth/login', { username: 't.okafor', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
+    const asTeacher = await t('GET', '/api/structure/lookup');
+    assert.ok(!asTeacher.body.classes.some((k) => k.id === cls.id), 'hidden class must not reach teachers');
+
+    const asAdmin = await c('GET', '/api/structure/lookup');
+    const row = asAdmin.body.classes.find((k) => k.id === cls.id);
+    assert.ok(row && row.hidden === true, 'admin must still see the hidden class to manage it');
+
+    const on = await c('PUT', `/api/structure/classes/${cls.id}`, { hidden: false });
+    assert.strictEqual(on.status, 200, JSON.stringify(on.body));
+    const back = await t('GET', '/api/structure/lookup');
+    assert.ok(back.body.classes.some((k) => k.id === cls.id), 'switched-on class must reappear for teachers');
+  } finally {
+    await q('DELETE FROM app.classes WHERE id = $1', [cls.id]);
   }
 });

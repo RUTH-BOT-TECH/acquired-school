@@ -17,7 +17,7 @@ router.use(requireAuth, requireRole('super_admin', 'principal', 'teacher'));
 router.get('/lookup', requireAuth, async (req, res) => {
   try {
     const [classes, arms, subjects, sessions, terms, bands, ratingItems, settings, departments] = await Promise.all([
-      many('SELECT id, name, section, ord FROM app.classes ORDER BY ord'),
+      many('SELECT id, name, section, ord, hidden FROM app.classes ORDER BY ord'),
       many('SELECT id, class_id, name FROM app.arms ORDER BY class_id, name'),
       many('SELECT id, name, code, ord FROM app.subjects ORDER BY ord, name'),
       many('SELECT id, name, starts_on, ends_on, is_current, archived FROM app.sessions ORDER BY name DESC'),
@@ -32,8 +32,13 @@ router.get('/lookup', requireAuth, async (req, res) => {
     ]);
     const settingsMap = {};
     for (const r of settings) settingsMap[r.key] = r.value;
+    // Teachers only see classes the admin has switched on; admins see every
+    // class (with its hidden flag) so they can manage the switch.
+    const isAdmin = req.user.role === 'super_admin' || req.user.role === 'principal';
     res.json({
-      ok: true, classes, arms, subjects, sessions, terms, bands,
+      ok: true,
+      classes: isAdmin ? classes : classes.filter((c) => !c.hidden),
+      arms, subjects, sessions, terms, bands,
       rating_items: ratingItems, settings: settingsMap, departments,
     });
   } catch (err) {
@@ -85,6 +90,7 @@ router.put('/classes/:id', requireAuth, requireRole('super_admin', 'principal'),
     if (b.name !== undefined) { args.push(String(b.name).trim()); fields.push(`name = $${args.length}`); }
     if (b.section !== undefined) { args.push(b.section); fields.push(`section = $${args.length}`); }
     if (b.ord !== undefined) { args.push(parseInt(b.ord, 10)); fields.push(`ord = $${args.length}`); }
+    if (b.hidden !== undefined) { args.push(Boolean(b.hidden)); fields.push(`hidden = $${args.length}`); }
     if (!fields.length) return res.json({ ok: true });
     args.push(req.params.id);
     await q(`UPDATE app.classes SET ${fields.join(', ')} WHERE id = $${args.length}`, args);

@@ -60,14 +60,27 @@ export default function Structure() {
 
       <Card className="mb-4 p-4">
         <h2 className="text-sm font-bold text-text">Class arms</h2>
-        <p className="mt-0.5 text-xs text-muted">Every class starts with arm A. Add B, C… where a class is split into arms.</p>
+        <p className="mt-0.5 text-xs text-muted">Every class starts with arm A. Add B, C… where a class is split into arms. Tap <b>Visible / Hidden</b> to switch a class on or off the portal — teachers and students only see classes that are on.</p>
         <div className="mt-3 flex flex-wrap gap-2">
           {lookup.classes.map((c: any) => (
-            <div key={c.id} className="flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-xs">
+            <div key={c.id} className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs ${c.hidden ? 'border-dashed border-line opacity-75' : 'border-line'}`}>
               <span className="font-bold text-text">{c.name}</span>
               {lookup.arms.filter((a: any) => a.class_id === c.id).map((a: any) => (
                 <span key={a.id} className="rounded-full bg-brand/10 px-2 py-0.5 font-semibold text-brand-ink">{a.name}</span>
               ))}
+              <button
+                onClick={async () => {
+                  try {
+                    await api(`/structure/classes/${c.id}`, { method: 'PUT', body: { hidden: !c.hidden } });
+                    setMsg(`${c.name} is now ${c.hidden ? 'ON the portal' : 'hidden from the portal'}`);
+                    load();
+                  } catch (e: any) { setErr(e.message); }
+                }}
+                title={c.hidden ? 'Hidden — tap to switch this class ON the portal' : 'Visible — tap to hide this class from the portal'}
+                className={`ml-1 rounded-full px-2 py-0.5 text-[10px] font-bold ${c.hidden ? 'border border-dashed border-line text-muted' : 'bg-brand/10 text-brand-ink'}`}
+              >
+                {c.hidden ? 'Hidden' : 'Visible'}
+              </button>
             </div>
           ))}
         </div>

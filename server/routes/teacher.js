@@ -32,13 +32,13 @@ async function scopeFor(user, termId) {
        FROM app.teacher_assignments ta
        JOIN app.classes c ON c.id = ta.class_id
        JOIN app.arms a ON a.class_id = ta.class_id AND (ta.arm_id IS NULL OR a.id = ta.arm_id)
-      WHERE ta.teacher_id = $1 AND ta.session_id = $2
+      WHERE ta.teacher_id = $1 AND ta.session_id = $2 AND c.hidden = false
      UNION
      SELECT c.id, c.name, a.id, a.name
        FROM app.form_teachers ft
        JOIN app.classes c ON c.id = ft.class_id
        JOIN app.arms a ON a.id = ft.arm_id
-      WHERE ft.teacher_id = $1 AND ft.session_id = $2
+      WHERE ft.teacher_id = $1 AND ft.session_id = $2 AND c.hidden = false
      ORDER BY 2, 4`,
     [user.id, term.session_id]
   );
@@ -75,7 +75,8 @@ router.get('/scope', async (req, res) => {
       subjects = await many(
         `SELECT ta.class_id, ta.arm_id, ta.subject_id, s.name AS subject_name
            FROM app.teacher_assignments ta JOIN app.subjects s ON s.id = ta.subject_id
-          WHERE ta.teacher_id = $1 AND ta.session_id = $2`,
+           JOIN app.classes c ON c.id = ta.class_id
+          WHERE ta.teacher_id = $1 AND ta.session_id = $2 AND c.hidden = false`,
         [req.user.id, scope.term.session_id]
       );
     }
