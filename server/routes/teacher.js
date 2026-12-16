@@ -329,7 +329,7 @@ router.get('/score-audit', async (req, res) => {
     const limit = Math.min(200, parseInt(req.query.limit || '40', 10) || 40);
     if (!termId) return res.status(400).json({ ok: false, error: 'term_id is required' });
     const rows = await many(
-      `SELECT a.id, a.student_id, st.full_name AS student_name, s.name AS subject_name,
+      `SELECT a.id, a.student_id, COALESCE(st.full_name, 'Former student') AS student_name, s.name AS subject_name,
               a.actor_id, u.full_name AS actor_name, a.actor_role, a.action, a.old_values, a.new_values, a.reason, a.at
          FROM app.score_audit a
          LEFT JOIN app.students st ON st.id = a.student_id
