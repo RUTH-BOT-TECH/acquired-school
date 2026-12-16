@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { api, termLabel } from '../../lib/api';
 import { useAuth } from '../../App';
 import { PageHead, Card, Spinner } from './AdminLayout';
-import { Users, GraduationCap, Layers, BookOpen, CheckCircle2, Clock3, KeyRound, Activity } from 'lucide-react';
+import { Users, GraduationCap, Layers, BookOpen, CheckCircle2, Clock3, KeyRound, Activity, ChevronDown, ChevronUp } from 'lucide-react';
 
 interface Overview {
   counts: { students: number; teachers: number; classes: number; subjects: number; published: number; pending: number; pins: number };
@@ -16,6 +16,7 @@ export default function Overview() {
   const { me } = useAuth();
   const [data, setData] = useState<Overview | null>(null);
   const [error, setError] = useState('');
+  const [openActivity, setOpenActivity] = useState(false);
 
   useEffect(() => {
     api<Overview>('/admin/overview').then(setData).catch((e) => setError(e.message));
@@ -61,27 +62,39 @@ export default function Overview() {
       </div>
 
       <Card className="mt-5">
-        <div className="flex items-center gap-2 border-b border-line px-4 py-3">
+        {/* Recent activity is a dropdown: closed by default so the feed never
+            piles up lines on the dashboard; click to open, list scrolls. */}
+        <button
+          type="button"
+          onClick={() => setOpenActivity((v) => !v)}
+          className="flex w-full items-center gap-2 border-b border-line px-4 py-3 text-left hover:bg-bg/50"
+        >
           <Activity size={16} className="text-brand" />
           <h2 className="text-sm font-bold text-text">Recent activity</h2>
-        </div>
-        {data.recent.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted">Nothing yet. Actions will show up here as staff work.</p>
-        ) : (
-          <ul className="divide-y divide-line/60">
-            {data.recent.map((r, i) => (
-              <li key={i} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
-                <span className="min-w-0">
-                  <span className="font-semibold text-text">{r.actor}</span>{' '}
-                  <span className="text-muted">{r.action.replace(/_/g, ' ')}</span>
-                  {r.entity && <span className="text-muted"> · {r.entity}</span>}
-                </span>
-                <span className="shrink-0 text-[11px] text-muted">
-                  {new Date(r.at).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
-                </span>
-              </li>
-            ))}
-          </ul>
+          <span className="ml-auto flex items-center gap-2 text-xs text-muted">
+            {data.recent.length > 0 && <span>{data.recent.length} entries</span>}
+            {openActivity ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+          </span>
+        </button>
+        {openActivity && (
+          data.recent.length === 0 ? (
+            <p className="px-4 py-6 text-sm text-muted">Nothing yet. Actions will show up here as staff work.</p>
+          ) : (
+            <ul className="max-h-[340px] divide-y divide-line/60 overflow-y-auto">
+              {data.recent.map((r, i) => (
+                <li key={i} className="flex items-center justify-between gap-3 px-4 py-2.5 text-sm">
+                  <span className="min-w-0">
+                    <span className="font-semibold text-text">{r.actor}</span>{' '}
+                    <span className="text-muted">{r.action.replace(/_/g, ' ')}</span>
+                    {r.entity && <span className="text-muted"> · {r.entity}</span>}
+                  </span>
+                  <span className="shrink-0 text-[11px] text-muted">
+                    {new Date(r.at).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )
         )}
       </Card>
     </>
