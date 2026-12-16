@@ -21,7 +21,7 @@ if (!process.env.DATABASE_URL) {
 
 process.env.PORT = '0';
 const app = require(path.join(__dirname, '..', 'server', 'index.js'));
-const { one, q } = require(path.join(__dirname, '..', 'server', 'db.js'));
+const { one, many, q } = require(path.join(__dirname, '..', 'server', 'db.js'));
 const { hashPassword } = require(path.join(__dirname, '..', 'server', 'lib', 'auth.js'));
 
 let server;
@@ -30,6 +30,7 @@ const createdStudents = [];
 const createdPins = [];
 let createdTeacherId = null;
 const seededUsers = [];
+const seededApprovals = [];
 
 /**
  * Fixture staff (admin / principal / t.okafor / t.bello). The suite used to
@@ -52,6 +53,29 @@ async function ensureStaff(username, role, fullName, passwordHash, mustChange) {
     await q('UPDATE app.users SET password_hash = $1, active = TRUE, must_change_password = $2 WHERE username = $3', [
       passwordHash, mustChange, username,
     ]);
+  }
+}
+
+/**
+ * Fixture result-approval states: the suite needs one class in a locked
+ * (approved/published) state and a public "published" card. JSS 1 is seeded
+ * as published for the current term and removed again in after(), so a run
+ * leaves the live portal's classes all open for real recording.
+ */
+async function seedApprovals() {
+  const sess = await one('SELECT id FROM app.terms WHERE is_current ORDER BY id LIMIT 1');
+  if (!sess) return;
+  const students = await many('SELECT id FROM app.students WHERE class_id = (SELECT id FROM app.classes WHERE name = $1)', ['JSS 1']);
+  for (const st of students) {
+    const exists = await one('SELECT 1 FROM app.result_approvals WHERE student_id = $1 AND term_id = $2', [st.id, sess.id]);
+    if (!exists) {
+      const row = await one(
+        `INSERT INTO app.result_approvals (student_id, term_id, status, published_at, updated_at)
+         VALUES ($1, $2, 'published', now(), now()) RETURNING id`,
+        [st.id, sess.id]
+      );
+      seededApprovals.push(row.id);
+    }
   }
 }
 
@@ -130,6 +154,7 @@ before(async () => {
   await ensureAssignment('t.okafor', 'JSS 1', 'Mathematics');
   await ensureAssignment('t.okafor', 'SS 1', 'Mathematics');
   await ensureAssignment('t.bello', 'Basic 5', 'English Language');
+  await seedApprovals();
 });
 
 after(async () => {
@@ -145,6 +170,9 @@ after(async () => {
     }
     if (seededUsers.length) {
       await q('DELETE FROM app.users WHERE id = ANY($1::int[])', [seededUsers]);
+    }
+    if (seededApprovals.length) {
+      await q('DELETE FROM app.result_approvals WHERE id = ANY($1::int[])', [seededApprovals]);
     }
   } catch (err) {
     console.warn('cleanup warning:', err.message);
@@ -520,13 +548,26 @@ test('teachers can set and clear a student department themselves', async () => {
 
   // no department yet → the card lists every mapped subject (cores + all departments)
   const before = await t('GET', `/api/results/report-card/${st.body.id}?term_id=${term.id}`);
-  assert.ok(before.body.card.subjects.length > 11, 'unassigned student sees the full subject list');
+  const expectedScience = await one(
+    'SELECT count(DISTINCT subject_id)::int AS n FROM app.class_subjects WHERE class_id = $1 AND (department_id IS NULL OR department_id = $2)',
+    [cls.id, sci.id]
+  );
+  const expectedAll = await one(
+    'SELECT count(DISTINCT subject_id)::int AS n FROM app.class_subjects WHERE class_id = $1',
+    [cls.id]
+  );
+  assert.ok(
+    before.body.card.subjects.length > expectedScience.n,
+    'unassigned student sees the full subject list (more than one department)'
+  );
 
   // the teacher sets the department themselves
   const set = await t('PUT', `/api/teacher/students/${st.body.id}/department`, { department_id: sci.id });
   assert.strictEqual(set.status, 200, JSON.stringify(set.body));
   const after = await t('GET', `/api/results/report-card/${st.body.id}?term_id=${term.id}`);
-  assert.strictEqual(after.body.card.subjects.length, 11, 'science student sees 5 core + 6 science subjects');
+  // curriculum is admin-configurable — expect exactly core + that department's
+  // subjects as the live matrix stands, never a frozen count
+  assert.strictEqual(after.body.card.subjects.length, expectedScience.n, 'science student sees core + science subjects');
 
   // and clears it again; a nonsense department is refused
   const clr = await t('PUT', `/api/teacher/students/${st.body.id}/department`, { department_id: null });
