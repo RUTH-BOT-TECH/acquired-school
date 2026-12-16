@@ -161,7 +161,10 @@ router.get('/score-sheet', async (req, res) => {
     const locked = approval && ['approved', 'published'].includes(approval.status);
 
     // department-scoped subject (SS Science/Arts/Commercial): only those
-    // departments' students sit it — but anyone who already has scores stays.
+    // departments' students sit it — but anyone who already has scores stays,
+    // and so does any student whose department is not set yet: otherwise an
+    // SS sheet comes up empty (no names at all) and the teacher can never set
+    // the department, because that dropdown lives inside each name row.
     // A subject can serve several departments (e.g. Economics in all three).
     const deptRows = await many('SELECT department_id FROM app.class_subjects WHERE class_id = $1 AND subject_id = $2', [classId, subjectId]);
     const deptIds = deptRows.map((r) => r.department_id).filter((x) => x != null);
@@ -171,7 +174,7 @@ router.get('/score-sheet', async (req, res) => {
          FROM app.students st
         WHERE st.class_id = $1 AND st.arm_id = $2
           AND (st.status = 'active' OR EXISTS (SELECT 1 FROM app.scores sc WHERE sc.student_id = st.id AND sc.term_id = $3 AND sc.subject_id = $4))
-          AND ($5::boolean OR st.department_id = ANY($6::int[])
+          AND ($5::boolean OR st.department_id IS NULL OR st.department_id = ANY($6::int[])
                OR EXISTS (SELECT 1 FROM app.scores sc2 WHERE sc2.student_id = st.id AND sc2.term_id = $3 AND sc2.subject_id = $4))
         ORDER BY st.full_name`,
       [classId, armId, termId, subjectId, hasCore || deptIds.length === 0, deptIds]

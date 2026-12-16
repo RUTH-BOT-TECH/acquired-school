@@ -20,6 +20,7 @@ export default function Teachers() {
   const [assignFor, setAssignFor] = useState<Teacher | null>(null);
   const [formTeachers, setFormTeachers] = useState<FormTeacher[]>([]);
   const [formFor, setFormFor] = useState<Teacher | null>(null);
+  const [pairs, setPairs] = useState<any[]>([]);
 
   const load = () => {
     setLoading(true); setErr('');
@@ -27,7 +28,11 @@ export default function Teachers() {
       .then(([t, a, f]) => { setRows(t.teachers); setAssignments(a.assignments); setFormTeachers(f.form_teachers); })
       .catch((e) => setErr(e.message)).finally(() => setLoading(false));
   };
-  useEffect(() => { load(); api('/structure/lookup').then(setLookup); }, []);
+  useEffect(() => {
+    load();
+    api('/structure/lookup').then(setLookup);
+    api('/structure/class-subjects').then((r) => setPairs(r.pairs || [])).catch(() => setPairs([]));
+  }, []);
 
   const removeAssignment = async (id: number) => {
     await api(`/admin/assignments/${id}`, { method: 'DELETE' });
@@ -125,7 +130,7 @@ export default function Teachers() {
       )}
       {assignFor && lookup && (
         <Modal title={`Assign subjects — ${assignFor.full_name}`} onClose={() => setAssignFor(null)}>
-          <AssignForm teacher={assignFor} lookup={lookup} onDone={() => { setAssignFor(null); load(); }} />
+          <AssignForm teacher={assignFor} lookup={lookup} pairs={pairs} onDone={() => { setAssignFor(null); load(); }} />
         </Modal>
       )}
       {formFor && lookup && (
@@ -179,7 +184,7 @@ function NewTeacher({ onClose, onDone }: { onClose: () => void; onDone: (c: { na
   );
 }
 
-function AssignForm({ teacher, lookup, onDone }: { teacher: Teacher; lookup: any; onDone: () => void }) {
+function AssignForm({ teacher, lookup, pairs, onDone }: { teacher: Teacher; lookup: any; pairs: any[]; onDone: () => void }) {
   const [subjectId, setSubjectId] = useState('');
   const [classId, setClassId] = useState('');
   const [armId, setArmId] = useState('');
@@ -189,9 +194,21 @@ function AssignForm({ teacher, lookup, onDone }: { teacher: Teacher; lookup: any
 
   const armOptions = useMemo(() => lookup.arms.filter((a: any) => a.class_id === Number(classId)), [lookup, classId]);
 
+  // Only subjects the chosen class actually offers (its curriculum) — JSS must
+  // never be offered Biology and friends. A subject mapped to the class through
+  // several departments (Economics in SS) shows once.
+  const subjectOptions = useMemo(() => {
+    const ids: number[] = [];
+    for (const p of pairs || []) {
+      if (String(p.class_id) === classId && !ids.includes(p.subject_id)) ids.push(p.subject_id);
+    }
+    if (!ids.length) return lookup.subjects;
+    return ids.map((id) => lookup.subjects.find((s: any) => s.id === id)).filter(Boolean);
+  }, [pairs, classId, lookup]);
+
   const submit = async (e: React.FormEvent) => {
     e.preventDefault(); setErr('');
-    if (!subjectId || !classId) return setErr('Choose a subject and a class');
+    if (!subjectId || !classId) return setErr('Choose a class and a subject');
     setBusy(true);
     try {
       await api('/admin/assignments', { body: { teacher_id: teacher.id, subject_id: Number(subjectId), class_id: Number(classId), arm_id: armId ? Number(armId) : null, session_id: current?.id } });
@@ -203,15 +220,9 @@ function AssignForm({ teacher, lookup, onDone }: { teacher: Teacher; lookup: any
     <form onSubmit={submit} className="space-y-3">
       {err && <Alert>{err}</Alert>}
       <p className="text-xs text-muted">The teacher will see this subject's score sheet for the selected class {current ? `in ${current.name}` : ''}.</p>
-      <Field label="Subject *">
-        <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className={INPUT}>
-          <option value="">Select subject…</option>
-          {lookup.subjects.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
-        </select>
-      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="Class *">
-          <select value={classId} onChange={(e) => { const v = e.target.value; setClassId(v); const opts = lookup.arms.filter((a: any) => a.class_id === Number(v)); setArmId(opts.length === 1 ? String(opts[0].id) : ''); }} className={INPUT}>
+          <select value={classId} onChange={(e) => { const v = e.target.value; setClassId(v); setSubjectId(''); const opts = lookup.arms.filter((a: any) => a.class_id === Number(v)); setArmId(opts.length === 1 ? String(opts[0].id) : ''); }} className={INPUT}>
             <option value="">Select…</option>
             {lookup.classes.map((c: any) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
@@ -225,6 +236,12 @@ function AssignForm({ teacher, lookup, onDone }: { teacher: Teacher; lookup: any
         </Field>
         )}
       </div>
+      <Field label="Subject *">
+        <select value={subjectId} onChange={(e) => setSubjectId(e.target.value)} className={INPUT} disabled={!classId}>
+          <option value="">{classId ? 'Select subject…' : 'Pick a class first'}</option>
+          {subjectOptions.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
+        </select>
+      </Field>
       <div className="flex justify-end gap-2 pt-2">
         <button type="button" onClick={onDone} className="rounded-lg border border-line px-4 py-2 text-sm font-semibold">Cancel</button>
         <button disabled={busy} className="flex items-center gap-1.5 rounded-lg bg-brand px-4 py-2 text-sm font-semibold text-white disabled:opacity-60"><Plus size={14} /> {busy ? 'Assigning…' : 'Assign'}</button>

@@ -533,7 +533,16 @@ test('departments: report cards and score sheets follow the student department',
     const sheet = await t('GET', `/api/teacher/score-sheet?class_id=${cls.id}&arm_id=${arm.id}&term_id=${term.id}&subject_id=${subA.id}`);
     const names = sheet.body.rows.map((r) => r.full_name);
     assert.ok(names.includes('ZZTEST DeptSci'), 'science student must be on the science sheet');
-    assert.ok(!names.includes('ZZTEST DeptNone'), 'non-science student must not be on the science sheet');
+    // an unassigned student stays visible until their department is set — the
+    // same "sees everything for now" rule the report card follows, and the only
+    // way the teacher can reach the dropdown that sets the department
+    assert.ok(names.includes('ZZTEST DeptNone'), 'unassigned student must stay on the sheet until their department is set');
+    // a student whose department IS set to another one stays off this sheet
+    const artsEarly = await c('POST', '/api/admin/students', { full_name: 'ZZTEST DeptArtsEarly', class_id: cls.id, arm_id: arm.id, department_id: arts.id, is_demo: true });
+    assert.strictEqual(artsEarly.status, 201, JSON.stringify(artsEarly.body));
+    createdStudents.push(artsEarly.body.id);
+    const namesAfter = (await t('GET', `/api/teacher/score-sheet?class_id=${cls.id}&arm_id=${arm.id}&term_id=${term.id}&subject_id=${subA.id}`)).body.rows.map((r) => r.full_name);
+    assert.ok(!namesAfter.includes('ZZTEST DeptArtsEarly'), 'student of a different department must not be on the science-only sheet');
 
     // a subject can serve several departments (like Economics in all three)
     await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subA.id, enabled: true, department_id: arts.id });
@@ -545,7 +554,7 @@ test('departments: report cards and score sheets follow the student department',
     const sheet2 = await t('GET', `/api/teacher/score-sheet?class_id=${cls.id}&arm_id=${arm.id}&term_id=${term.id}&subject_id=${subA.id}`);
     const names2 = sheet2.body.rows.map((r) => r.full_name);
     assert.ok(names2.includes('ZZTEST DeptSci') && names2.includes('ZZTEST DeptArts'), 'both departments must be on the shared sheet');
-    assert.ok(!names2.includes('ZZTEST DeptNone'), 'unassigned student still off the department sheet');
+    assert.ok(names2.includes('ZZTEST DeptNone'), 'unassigned student stays on the sheet until their department is set');
   } finally {
     // clean up the scratch mappings (students are cleaned in after())
     await c('POST', '/api/structure/class-subjects/toggle', { class_id: cls.id, subject_id: subA.id, enabled: false, department_id: science.id });
@@ -785,4 +794,76 @@ test('the principal can delete a teacher for good', async () => {
   assert.strictEqual(del.status, 200, JSON.stringify(del.body));
   const list = await p('GET', '/api/admin/teachers');
   assert.ok(!list.body.teachers.some((t) => t.id === made.body.id), 'deleted teacher must vanish from the list');
+});
+
+/* --------------------------------------------------- score-sheet visibility */
+
+test('score sheet: students without a department still appear for department subjects', async () => {
+  /* Regression: department-scoped subjects (Economics etc.) used to hide every
+   * student whose department was not set yet — SS sheets came up with zero
+   * names, and since the department dropdown lives inside each name row, the
+   * teacher could never fix it. Self-seeded scratch curriculum so the test
+   * never depends on (or disturbs) the school's real subjects. */
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const lookup = await c('GET', '/api/structure/lookup');
+  const { cls, arm } = armOf(lookup.body, 'Basic 1');
+  const term = currentTerm(lookup.body);
+  const stamp = Date.now();
+
+  const deptA = await one(`INSERT INTO app.departments (name, ord) VALUES ($1, 998) RETURNING id`, [`ZZTEST DeptA ${stamp}`]);
+  const deptB = await one(`INSERT INTO app.departments (name, ord) VALUES ($1, 999) RETURNING id`, [`ZZTEST DeptB ${stamp}`]);
+  const probe = await one(`INSERT INTO app.subjects (name, code, ord) VALUES ($1, 'ZZP', 999) RETURNING id`, [`ZZTEST Probe ${stamp}`]);
+  await q(`INSERT INTO app.class_subjects (class_id, subject_id, department_id) VALUES ($1, $2, $3)`, [cls.id, probe.id, deptA.id]);
+  try {
+    const mk = async (name) => {
+      const r = await c('POST', '/api/admin/students', {
+        full_name: name, gender: 'female', class_id: cls.id, arm_id: arm.id, is_demo: true,
+      });
+      assert.strictEqual(r.status, 201, JSON.stringify(r.body));
+      createdStudents.push(r.body.id);
+      return r.body.id;
+    };
+    const noDept = await mk(`ZZTEST NoDept ${stamp}`);
+    const inA = await mk(`ZZTEST InDeptA ${stamp}`);
+    const inB = await mk(`ZZTEST InDeptB ${stamp}`);
+    await q('UPDATE app.students SET department_id = $1 WHERE id = $2', [deptA.id, inA]);
+    await q('UPDATE app.students SET department_id = $1 WHERE id = $2', [deptB.id, inB]);
+
+    const t = client();
+    await t('POST', '/api/auth/login', { username: 't.okafor', password: process.env.TEACHER_PASSWORD || 'Teacher#2026' });
+    const sheet = await t('GET', `/api/teacher/score-sheet?class_id=${cls.id}&arm_id=${arm.id}&term_id=${term.id}&subject_id=${probe.id}`);
+    assert.strictEqual(sheet.status, 200, JSON.stringify(sheet.body));
+    const seen = new Set(sheet.body.rows.map((r) => r.student_id));
+    assert.ok(seen.has(noDept), 'student without a department must appear (else the sheet is empty and the department can never be set)');
+    assert.ok(seen.has(inA), 'student of the subject’s department must appear');
+    assert.ok(!seen.has(inB), 'student of another department must stay hidden for this department’s subject');
+  } finally {
+    await q('DELETE FROM app.class_subjects WHERE class_id = $1 AND subject_id = $2', [cls.id, probe.id]);
+    await q('DELETE FROM app.subjects WHERE id = $1', [probe.id]);
+    // the students go in after(); clear their department first so the scratch
+    // departments can be deleted without breaking the FK
+    await q('UPDATE app.students SET department_id = NULL WHERE department_id = ANY($1::int[])', [[deptA.id, deptB.id]]);
+    await q('DELETE FROM app.departments WHERE id = ANY($1::int[])', [[deptA.id, deptB.id]]);
+  }
+});
+
+test('admin: assigning a subject the class does not offer is rejected', async () => {
+  const c = client();
+  await c('POST', '/api/auth/login', { username: 'admin', password: process.env.ADMIN_PASSWORD || 'Admin#2026' });
+  const lookup = await c('GET', '/api/structure/lookup');
+  const { cls } = armOf(lookup.body, 'Basic 1');
+  const stamp = Date.now();
+  const unmapped = await one(`INSERT INTO app.subjects (name, code, ord) VALUES ($1, 'ZZU', 998) RETURNING id`, [`ZZTEST Unmapped ${stamp}`]);
+  try {
+    const teachers = await c('GET', '/api/admin/teachers');
+    const target = teachers.body.teachers[0];
+    const res = await c('POST', '/api/admin/assignments', {
+      teacher_id: target.id, subject_id: unmapped.id, class_id: cls.id, arm_id: null,
+    });
+    assert.strictEqual(res.status, 400, JSON.stringify(res.body));
+    assert.match(res.body.error, /not offered/i);
+  } finally {
+    await q('DELETE FROM app.subjects WHERE id = $1', [unmapped.id]);
+  }
 });

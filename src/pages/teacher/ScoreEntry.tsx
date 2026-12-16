@@ -18,6 +18,9 @@ export default function ScoreEntry() {
   const [qs, setQs] = useSearchParams();
   const [lookup, setLookup] = useState<any>(null);
   const [classSubjects, setClassSubjects] = useState<any[]>([]);
+  // undefined = still loading, null = admin (no assignments of their own),
+  // array = the subjects the admin portal has assigned to this teacher
+  const [myAssignments, setMyAssignments] = useState<any[] | null | undefined>(undefined);
 
   const classId = qs.get('class') || '';
   const armId = qs.get('arm') || '';
@@ -43,6 +46,17 @@ export default function ScoreEntry() {
     api('/structure/lookup').then((l) => setLookup(l));
     api('/structure/class-subjects').then((r) => setClassSubjects(r.pairs || [])).catch(() => setClassSubjects([]));
   }, []);
+
+  // what the admin portal has assigned to this teacher — the only subjects
+  // they can open score sheets for
+  useEffect(() => {
+    if (!termId) return;
+    let live = true;
+    api(`/teacher/scope?term_id=${termId}`)
+      .then((r) => { if (live) setMyAssignments(r.assignments ?? null); })
+      .catch(() => { if (live) setMyAssignments(null); });
+    return () => { live = false; };
+  }, [termId]);
 
   const load = () => {
     if (!classId || !armId || !subjectId || !termId) return;
@@ -133,15 +147,35 @@ export default function ScoreEntry() {
   const arm = lookup?.arms.find((a: any) => String(a.id) === armId);
   const subj = lookup?.subjects.find((s: any) => String(s.id) === subjectId);
 
-  // every subject offered in the chosen class — any teacher just picks theirs
+  // A teacher only sees the subjects assigned to them for this class (set in
+  // the admin portal → Teachers → Assign subjects) — no wandering into other
+  // subjects. Admins see the class's own curriculum. Nothing ever lists
+  // subjects the class doesn't offer (no Biology in JSS).
   const subjectOptions = useMemo(() => {
     if (!lookup) return [];
-    const mapped = classSubjects
-      .filter((p: any) => String(p.class_id) === classId)
-      .map((p: any) => lookup.subjects.find((s: any) => s.id === p.subject_id))
-      .filter(Boolean);
-    return mapped.length ? mapped : lookup.subjects;
-  }, [lookup, classSubjects, classId]);
+    const ids: number[] = [];
+    if (myAssignments === undefined) return [];
+    if (myAssignments !== null) {
+      for (const a of myAssignments) {
+        if (String(a.class_id) !== classId) continue;
+        if (a.arm_id != null && armId && String(a.arm_id) !== armId) continue;
+        if (!ids.includes(a.subject_id)) ids.push(a.subject_id);
+      }
+    } else {
+      for (const p of classSubjects) {
+        if (String(p.class_id) === classId && !ids.includes(p.subject_id)) ids.push(p.subject_id);
+      }
+      if (!ids.length && classId) for (const s of lookup.subjects) ids.push(s.id);
+    }
+    const opts = ids.map((id) => lookup.subjects.find((s: any) => s.id === id)).filter(Boolean);
+    // a deep link (e.g. from the dashboard) may point at one more subject —
+    // keep it visible so the link still lands somewhere sensible
+    if (subjectId && !ids.includes(Number(subjectId))) {
+      const s = lookup.subjects.find((x: any) => String(x.id) === subjectId);
+      if (s) opts.push(s);
+    }
+    return opts;
+  }, [lookup, classSubjects, classId, armId, myAssignments, subjectId]);
 
   const multiArm = lookup ? lookup.arms.filter((a: any) => String(a.class_id) === classId).length > 1 : false;
 
@@ -161,7 +195,7 @@ export default function ScoreEntry() {
       <div className="mb-4 flex flex-wrap gap-2">
         <TermClassArmPicker lookup={lookup} />
         <select value={subjectId} onChange={(e) => setParam('subject', e.target.value)} className={INPUT} disabled={!armId}>
-          <option value="">Subject…</option>
+          <option value="">{myAssignments != null && classId && armId && subjectOptions.length === 0 ? 'No subjects assigned to you — ask the admin' : 'Subject…'}</option>
           {subjectOptions.map((s: any) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
       </div>
