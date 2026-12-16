@@ -31,6 +31,8 @@ const createdPins = [];
 let createdTeacherId = null;
 const seededUsers = [];
 const seededApprovals = [];
+/** Real staff rows the suite pinned — put back in after(). */
+const pinnedStaff = new Map();
 
 /**
  * Fixture staff (admin / principal / t.okafor / t.bello). The suite used to
@@ -41,7 +43,10 @@ const seededApprovals = [];
  * must never leave resurrected staff behind.
  */
 async function ensureStaff(username, role, fullName, passwordHash, mustChange) {
-  const existing = await one('SELECT id FROM app.users WHERE username = $1', [username]);
+  const existing = await one(
+    'SELECT id, password_hash, must_change_password, active FROM app.users WHERE username = $1',
+    [username]
+  );
   if (!existing) {
     const row = await one(
       `INSERT INTO app.users (role, username, full_name, password_hash, must_change_password, active)
@@ -50,6 +55,14 @@ async function ensureStaff(username, role, fullName, passwordHash, mustChange) {
     );
     seededUsers.push(row.id);
   } else {
+    /* Snapshot before pinning: after() must put the real credentials back.
+     * Pinning without restoring is how the live portal once ended up with
+     * test passwords and "staff login stopped working". */
+    pinnedStaff.set(username, {
+      password_hash: existing.password_hash,
+      must_change_password: existing.must_change_password,
+      active: existing.active,
+    });
     await q('UPDATE app.users SET password_hash = $1, active = TRUE, must_change_password = $2 WHERE username = $3', [
       passwordHash, mustChange, username,
     ]);
@@ -159,6 +172,15 @@ before(async () => {
 
 after(async () => {
   try {
+    // Put real staff credentials back first — the portal must never be left
+    // wearing the suite's test passwords.
+    for (const [username, row] of pinnedStaff) {
+      await q(
+        'UPDATE app.users SET password_hash = $1, must_change_password = $2, active = $3 WHERE username = $4',
+        [row.password_hash, row.must_change_password, row.active, username]
+      );
+    }
+    pinnedStaff.clear();
     if (createdStudents.length) {
       await q('DELETE FROM app.students WHERE id = ANY($1::int[])', [createdStudents]);
     }
