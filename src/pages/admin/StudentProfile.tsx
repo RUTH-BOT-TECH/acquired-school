@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router-dom';
 import { api, ApiError, fmtDate } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert } from './AdminLayout';
 import { Modal, Field, INPUT } from './Students';
-import { ArrowLeft, ImagePlus, Trash2, Pencil } from 'lucide-react';
+import { ArrowLeft, ImagePlus, KeyRound, Trash2, Pencil } from 'lucide-react';
 
 interface Student {
   id: number; admission_no: string; full_name: string; dob?: string; gender?: string;
@@ -38,6 +38,18 @@ export default function StudentProfile() {
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [editing, setEditing] = useState(false);
+  const [issued, setIssued] = useState<{ username: string; password: string } | null>(null);
+  const resetLogin = async () => {
+    if (!st) return;
+    if (!confirm('Issue a new one-time password for this student? The old password stops working immediately.')) return;
+    try {
+      const r = await api<{ username: string; password: string }>(`/admin/students/${st.id}/reset-login`, { method: 'POST' });
+      setIssued(r);
+      setMsg('New one-time password issued — give it to the student now.');
+    } catch (e) {
+      setErr(e instanceof ApiError ? e.message : 'Could not reset the login');
+    }
+  };
   const [photoBust, setPhotoBust] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -93,6 +105,21 @@ export default function StudentProfile() {
           </div>
           <p className="mt-2 text-center text-[11px] text-muted">Passport photograph · JPG or PNG · stored privately</p>
           {st.is_demo && <p className="mt-2 rounded-lg bg-warn/10 py-1 text-center text-[11px] font-semibold text-warn">SAMPLE RECORD — not a real student</p>}
+        </Card>
+
+        <Card className="p-5">
+          <h2 className="text-sm font-bold text-text">Student login</h2>
+          <p className="mt-2 text-xs text-muted">Username = admission number. The one-time password shows once — if it was lost or not copied, issue a new one here. The old password stops working immediately.</p>
+          <button onClick={resetLogin} className="mt-3 flex w-full items-center justify-center gap-1.5 rounded-lg border border-line px-3 py-2 text-xs font-semibold text-brand hover:border-brand">
+            <KeyRound size={14} /> {issued ? 'Issue another password' : 'Issue / reset password'}
+          </button>
+          {issued && (
+            <div className="mt-3 rounded-lg border border-brand/40 bg-brand/5 p-3 text-xs">
+              <p className="font-bold text-text">Give this to the student now — shown once:</p>
+              <p className="mt-1.5 font-mono text-text">Username: <b>{issued.username}</b></p>
+              <p className="font-mono text-text">Password: <b>{issued.password}</b></p>
+            </div>
+          )}
         </Card>
 
         <Card className="p-5">

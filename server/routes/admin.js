@@ -330,6 +330,55 @@ router.post('/students/make-logins', async (req, res) => {
   }
 });
 
+/* -------------------------------------------------- student login reset */
+
+/**
+ * Issue a fresh one-time password for a student's login — the recovery path
+ * for "I created the logins but didn't copy the passwords". Creates the login
+ * if the student doesn't have one yet; either way the password is returned
+ * ONCE and must be handed over immediately (only the hash is stored).
+ */
+router.post('/students/:id/reset-login', async (req, res) => {
+  try {
+    const id = parseInt(req.params.id, 10);
+    const st = await one('SELECT id, full_name, admission_no FROM app.students WHERE id = $1', [id]);
+    if (!st) return res.status(404).json({ ok: false, error: 'Student not found' });
+
+    const password = 'Acq-' + crypto.randomBytes(3).toString('hex');
+    const hash = await hashPassword(password);
+    const existing = await one('SELECT id, username FROM app.users WHERE student_id = $1', [id]);
+
+    let username;
+    let userId;
+    if (existing) {
+      username = existing.username;
+      userId = existing.id;
+      await one('UPDATE app.users SET password_hash = $1, must_change_password = TRUE, active = TRUE WHERE id = $2 RETURNING id', [hash, existing.id]);
+    } else {
+      // same username rules as make-logins
+      let base = String(st.admission_no || '').trim().toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 24);
+      if (!base) base = String(st.full_name || '').toLowerCase().replace(/[^a-z0-9]+/g, '.').replace(/^\.|\.$/g, '').slice(0, 20) || `student${st.id}`;
+      username = base;
+      for (let n = 2; n <= 9; n++) {
+        const clash = await one('SELECT 1 FROM app.users WHERE lower(username) = lower($1)', [username]);
+        if (!clash) break;
+        username = `${base}${n}`;
+      }
+      const row = await one(
+        `INSERT INTO app.users (role, username, full_name, student_id, password_hash, must_change_password)
+         VALUES ('student', $1, $2, $3, $4, TRUE) RETURNING id`,
+        [username, st.full_name, st.id, hash]
+      );
+      userId = row.id;
+    }
+    audit(req, 'student_login_reset', 'users', userId, { username });
+    res.json({ ok: true, username, password });
+  } catch (err) {
+    console.error('student reset-login:', err.message);
+    res.status(500).json({ ok: false, error: 'Could not reset the student login' });
+  }
+});
+
 /* ---------------------------------------------------------- student photo */
 
 router.get('/students/:id/photo', async (req, res) => {
