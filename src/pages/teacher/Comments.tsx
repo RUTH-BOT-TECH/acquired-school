@@ -2,14 +2,16 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { api, termLabel } from '../../lib/api';
 import { PageHead, Card, Spinner, Alert } from '../admin/AdminLayout';
-import { INPUT } from '../admin/Students';
 import TermClassArmPicker from './Picker';
-import { Save } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 
 /**
- * Form-teacher comments. Only the form teacher of the class/arm can save
- * (the server enforces it: POST /teacher/comments → 403 for everyone else).
- * Locked once the principal has approved or the results are published.
+ * Report-card comments — generated automatically from each student's results.
+ *
+ * Nobody writes these by hand any more: the class-teacher remark and the
+ * principal remark are derived from the term scores (see server/lib/comments),
+ * refreshed whenever scores are saved, and locked once the principal approves.
+ * This page is a read-only view so the form teacher can see what will print.
  */
 interface Stu { id: number; admission_no: string; full_name: string; teacher_comment: string | null; principal_comment: string | null; status: string | null }
 
@@ -18,9 +20,7 @@ export default function Comments() {
   const [lookup, setLookup] = useState<any>(null);
   const [students, setStudents] = useState<Stu[]>([]);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState<number | null>(null);
   const [err, setErr] = useState('');
-  const [msg, setMsg] = useState('');
 
   const classId = qs.get('class') || '';
   const armId = qs.get('arm') || '';
@@ -30,7 +30,7 @@ export default function Comments() {
 
   const load = () => {
     if (!classId || !armId || !termId) return;
-    setLoading(true); setErr(''); setMsg('');
+    setLoading(true); setErr('');
     api(`/teacher/comments?class_id=${classId}&arm_id=${armId}&term_id=${termId}`)
       .then((r) => setStudents(r.students))
       .catch((e) => setErr(e.message))
@@ -40,32 +40,26 @@ export default function Comments() {
 
   const term = lookup?.terms.find((t: any) => String(t.id) === termId);
 
-  const save = async (s: Stu) => {
-    setSaving(s.id); setErr(''); setMsg('');
-    try {
-      await api('/teacher/comments', { body: { class_id: Number(classId), arm_id: Number(armId), term_id: Number(termId), student_id: s.id, teacher_comment: s.teacher_comment || '' } });
-      setMsg(`Comment saved for ${s.full_name}.`);
-    } catch (e: any) { setErr(e.message); } finally { setSaving(null); }
-  };
-
   if (!lookup) return <Spinner />;
 
   return (
     <>
-      <PageHead title="Class-teacher comments" sub={term ? `${termLabel(term.number)} · write the comment that prints on each report card` : 'Select the class'} />
+      <PageHead title="Report-card comments" sub={term ? `${termLabel(term.number)} · written automatically from each student's results` : 'Select the class'} />
 
       <div className="mb-4 flex flex-wrap gap-2">
         <TermClassArmPicker lookup={lookup} />
       </div>
 
       {err && <div className="mb-3"><Alert>{err}</Alert></div>}
-      {msg && <div className="mb-3"><Alert kind="success">{msg}</Alert></div>}
 
       {!termId || !classId || !armId ? null : loading ? <Spinner /> : students.length === 0 ? (
         <Card className="p-6 text-center text-sm text-muted">No active students in this class.</Card>
       ) : (
         <div className="space-y-3">
-          <p className="text-xs text-muted">Only the form teacher of a class can save its comment. Saving stores it on the student's result record; once the principal approves or results are published the field locks.</p>
+          <div className="flex items-start gap-2 rounded-lg bg-brand/5 px-3 py-2 text-xs text-brand-ink">
+            <Sparkles size={14} className="mt-0.5 shrink-0" />
+            <p>Both comments below are <strong>generated automatically</strong> from each student's results — there is nothing to type. They update whenever scores change and lock once the principal approves the results.</p>
+          </div>
           {students.map((s) => {
             const locked = s.status === 'approved' || s.status === 'published';
             return (
@@ -73,21 +67,19 @@ export default function Comments() {
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
                     <p className="text-sm font-semibold text-text">{s.full_name}</p>
-                    <p className="text-[11px] text-muted">{s.admission_no}{s.principal_comment ? ' · principal has also written a comment' : ''}</p>
+                    <p className="text-[11px] text-muted">{s.admission_no}</p>
                   </div>
                   {locked && <span className="rounded-full bg-bg px-2 py-0.5 text-[10px] font-bold uppercase text-muted">Locked</span>}
                 </div>
-                <div className="mt-2 flex gap-2">
-                  <textarea
-                    className={`${INPUT} min-h-[58px] flex-1`}
-                    placeholder="e.g. A hardworking student who improved steadily this term."
-                    value={s.teacher_comment || ''}
-                    disabled={locked}
-                    onChange={(e) => setStudents((ss) => ss.map((x) => x.id === s.id ? { ...x, teacher_comment: e.target.value } : x))}
-                  />
-                  <button disabled={locked || saving === s.id} onClick={() => save(s)} className="flex items-center gap-1.5 self-start rounded-lg bg-brand px-3 py-2 text-xs font-semibold text-white hover:bg-brand-deep disabled:opacity-50">
-                    <Save size={13} /> {saving === s.id ? 'Saving…' : 'Save'}
-                  </button>
+                <div className="mt-2 space-y-1.5">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Class teacher</p>
+                    <p className="text-sm text-text">{s.teacher_comment || '—'}</p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-muted">Principal</p>
+                    <p className="text-sm text-text">{s.principal_comment || '—'}</p>
+                  </div>
                 </div>
               </Card>
             );

@@ -4,6 +4,7 @@ const express = require('express');
 const { many, one, q, tx } = require('../db');
 const { requireAuth, requireRole, audit } = require('../lib/auth');
 const { buildReportCard, buildBroadsheet, classAnalytics } = require('../lib/results');
+const { ensureComments, ensureClassComments } = require('../lib/comments');
 
 const router = express.Router();
 router.use(requireAuth, requireRole('super_admin', 'principal', 'teacher'));
@@ -115,16 +116,21 @@ router.post('/submit', async (req, res) => {
 
 router.post('/approve', requireRole('super_admin', 'principal'), async (req, res) => {
   try {
-    const { class_id, arm_id, term_id, principal_comment } = req.body || {};
+    const { class_id, arm_id, term_id } = req.body || {};
     const classId = parseInt(class_id, 10), armId = parseInt(arm_id, 10), termId = parseInt(term_id, 10);
     if (!classId || !armId || !termId) return res.status(400).json({ ok: false, error: 'class, arm and term are required' });
+    // Finalise the auto-generated remarks before the lock goes on. Both the
+    // class-teacher and the principal comment come from the results — the
+    // approve step no longer takes a hand-written principal comment.
+    await ensureClassComments(q, classId, armId, termId, { overwrite: true }).catch((err) => {
+      console.warn('comment autogen skipped:', err.message);
+    });
     const r = await q(
-      `UPDATE app.result_approvals ra SET status = 'approved', reviewed_by = $1, reviewed_at = now(),
-              principal_comment = COALESCE($2, ra.principal_comment), updated_at = now()
+      `UPDATE app.result_approvals ra SET status = 'approved', reviewed_by = $1, reviewed_at = now(), updated_at = now()
         FROM app.students st
-       WHERE st.id = ra.student_id AND st.class_id = $3 AND st.arm_id = $4 AND ra.term_id = $5
+       WHERE st.id = ra.student_id AND st.class_id = $2 AND st.arm_id = $3 AND ra.term_id = $4
          AND ra.status IN ('submitted', 'returned')`,
-      [req.user.id, principal_comment ?? null, classId, armId, termId]
+      [req.user.id, classId, armId, termId]
     );
     audit(req, 'results_approved', 'class_arm', `${classId}:${armId}`, { term_id: termId, count: r.rowCount });
     res.json({ ok: true, approved: r.rowCount });
@@ -240,6 +246,10 @@ router.get('/report-card/:studentId', async (req, res) => {
     const studentId = parseInt(req.params.studentId, 10);
     const termId = parseInt(req.query.term_id, 10);
     if (!studentId || !termId) return res.status(400).json({ ok: false, error: 'student and term are required' });
+    // Make sure the auto-generated remarks exist before the card is built.
+    await ensureComments(q, [studentId], termId).catch((err) => {
+      console.warn('comment autogen skipped:', err.message);
+    });
     const card = await buildReportCard(studentId, termId);
     if (!card) return res.status(404).json({ ok: false, error: 'Student not found for this term' });
     res.json({ ok: true, card });

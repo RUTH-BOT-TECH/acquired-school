@@ -31,6 +31,9 @@ const createdPins = [];
 let createdTeacherId = null;
 const seededUsers = [];
 const seededApprovals = [];
+/** Pre-existing result_approvals rows the suite temporarily flipped to
+ *  'published' for the JSS 1 fixture — restored in after(). */
+const patchedApprovals = [];
 /** Real staff rows the suite pinned — put back in after(). */
 const pinnedStaff = new Map();
 
@@ -80,7 +83,7 @@ async function seedApprovals() {
   if (!sess) return;
   const students = await many('SELECT id FROM app.students WHERE class_id = (SELECT id FROM app.classes WHERE name = $1)', ['JSS 1']);
   for (const st of students) {
-    const exists = await one('SELECT 1 FROM app.result_approvals WHERE student_id = $1 AND term_id = $2', [st.id, sess.id]);
+    const exists = await one('SELECT id, status, published_at FROM app.result_approvals WHERE student_id = $1 AND term_id = $2', [st.id, sess.id]);
     if (!exists) {
       const row = await one(
         `INSERT INTO app.result_approvals (student_id, term_id, status, published_at, updated_at)
@@ -88,6 +91,14 @@ async function seedApprovals() {
         [st.id, sess.id]
       );
       seededApprovals.push(row.id);
+    } else {
+      // Real rows (e.g. auto-generated comments) already exist — flip them to
+      // 'published' for the run and put the old state back in after().
+      patchedApprovals.push({ id: exists.id, status: exists.status, published_at: exists.published_at });
+      await q(
+        "UPDATE app.result_approvals SET status = 'published', published_at = now(), updated_at = now() WHERE id = $1",
+        [exists.id]
+      );
     }
   }
 }
@@ -196,6 +207,13 @@ after(async () => {
     if (seededApprovals.length) {
       await q('DELETE FROM app.result_approvals WHERE id = ANY($1::int[])', [seededApprovals]);
     }
+    for (const row of patchedApprovals) {
+      await q(
+        'UPDATE app.result_approvals SET status = $2, published_at = $3 WHERE id = $1',
+        [row.id, row.status, row.published_at]
+      );
+    }
+    patchedApprovals.length = 0;
   } catch (err) {
     console.warn('cleanup warning:', err.message);
   }

@@ -5,6 +5,7 @@ const { many, one, q, tx } = require('../db');
 const { requireAuth, requireRole, audit } = require('../lib/auth');
 const { totalScore, gradeFor, validateComponent, attendanceSummary } = require('../lib/academics');
 const { getDefaultBands, getSettings } = require('../lib/results');
+const { ensureComments, ensureClassComments } = require('../lib/comments');
 
 const router = express.Router();
 router.use(requireAuth, requireRole('super_admin', 'principal', 'teacher'));
@@ -300,6 +301,13 @@ router.post('/scores', async (req, res) => {
     });
 
     audit(req, submit ? 'scores_submitted' : 'scores_saved', 'scores', `${classId}:${armId}:${subjectId}:${termId}`, { rows: clean.length });
+    // Comments follow the scores: regenerate this batch's class-teacher and
+    // principal remarks so nobody ever writes them by hand.
+    if (clean.length) {
+      await ensureComments(q, clean.map((c) => c.student_id), termId, { overwrite: true }).catch((err) => {
+        console.warn('comment autogen skipped:', err.message);
+      });
+    }
     // Choosing a subject claims it: remember the pairing so it appears on the
     // teacher's dashboard and scope without admin setup.
     if (req.user.role === 'teacher') {
@@ -507,6 +515,11 @@ router.get('/comments', async (req, res) => {
     if (!(await canTeach(req.user, classId, armId, term.session_id))) {
       return res.status(403).json({ ok: false, error: 'This class is not yours' });
     }
+    // Comments are auto-generated from the results — fill any gaps first so
+    // the list is always complete.
+    await ensureClassComments(q, classId, armId, termId).catch((err) => {
+      console.warn('comment autogen skipped:', err.message);
+    });
     const students = await many(
       `SELECT st.id, st.admission_no, st.full_name, ra.teacher_comment, ra.principal_comment, ra.status
          FROM app.students st
@@ -524,30 +537,30 @@ router.get('/comments', async (req, res) => {
 
 router.post('/comments', async (req, res) => {
   try {
-    const { class_id, arm_id, term_id, student_id, teacher_comment } = req.body || {};
+    const { class_id, arm_id, term_id, student_id } = req.body || {};
     const classId = parseInt(class_id, 10), armId = parseInt(arm_id, 10), termId = parseInt(term_id, 10), studentId = parseInt(student_id, 10);
     if (!classId || !armId || !termId || !studentId) return res.status(400).json({ ok: false, error: 'Missing fields' });
     const term = await one('SELECT id, session_id FROM app.terms WHERE id = $1', [termId]);
     if (!term) return res.status(404).json({ ok: false, error: 'Term not found' });
     if (!(await isFormTeacher(req.user, classId, armId, term.session_id))) {
-      return res.status(403).json({ ok: false, error: 'Only the form teacher can write class-teacher comments' });
+      return res.status(403).json({ ok: false, error: 'Only the form teacher can manage class comments' });
     }
     const published = await one('SELECT status FROM app.result_approvals WHERE student_id = $1 AND term_id = $2', [studentId, termId]);
     if (published && ['approved', 'published'].includes(published.status)) {
       return res.status(423).json({ ok: false, error: 'Result is locked' });
     }
-    await q(
-      `INSERT INTO app.result_approvals (student_id, term_id, teacher_comment, updated_at)
-       VALUES ($1,$2,$3, now())
-       ON CONFLICT (student_id, term_id)
-       DO UPDATE SET teacher_comment = EXCLUDED.teacher_comment, updated_at = now()`,
-      [studentId, termId, teacher_comment ?? null]
+    // Comments are generated from the results — never typed. Any text sent
+    // here is ignored; the remark is regenerated from the student's scores.
+    await ensureComments(q, [studentId], termId, { overwrite: true });
+    const row = await one(
+      'SELECT teacher_comment, principal_comment FROM app.result_approvals WHERE student_id = $1 AND term_id = $2',
+      [studentId, termId]
     );
-    audit(req, 'teacher_comment', 'result_approval', studentId, { term_id: termId });
-    res.json({ ok: true });
+    audit(req, 'teacher_comment', 'result_approval', studentId, { term_id: termId, auto: true });
+    res.json({ ok: true, auto: true, teacher_comment: row ? row.teacher_comment : null, principal_comment: row ? row.principal_comment : null });
   } catch (err) {
     console.error('comment save:', err.message);
-    res.status(500).json({ ok: false, error: 'Could not save the comment' });
+    res.status(500).json({ ok: false, error: 'Could not generate the comment' });
   }
 });
 
